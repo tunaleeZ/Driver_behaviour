@@ -1,0 +1,8 @@
+labels:
+- index: 0
+  name: normal
+- index: 1
+  name: sleepy
+- index: 2
+  name: phone
+num_classes: 3

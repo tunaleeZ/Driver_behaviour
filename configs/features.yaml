@@ -1,0 +1,132 @@
+ear:
+  right_eye:
+  - 33
+  - 160
+  - 158
+  - 133
+  - 153
+  - 144
+  left_eye:
+  - 362
+  - 385
+  - 387
+  - 263
+  - 373
+  - 380
+mar:
+  mouth:
+  - 78
+  - 82
+  - 312
+  - 308
+  - 317
+  - 87
+head_pose:
+  landmarks_2d:
+  - 1
+  - 152
+  - 263
+  - 33
+  - 291
+  - 61
+  model_3d:
+  - - 0.0
+    - 0.0
+    - 0.0
+  - - 0.0
+    - -63.6
+    - -12.5
+  - - -43.3
+    - 32.7
+    - -26.0
+  - - 43.3
+    - 32.7
+    - -26.0
+  - - -28.9
+    - -28.9
+    - -24.1
+  - - 28.9
+    - -28.9
+    - -24.1
+selected_landmarks:
+- 33
+- 160
+- 158
+- 133
+- 153
+- 144
+- 362
+- 385
+- 387
+- 263
+- 373
+- 380
+- 61
+- 185
+- 40
+- 39
+- 37
+- 0
+- 267
+- 269
+- 270
+- 291
+- 78
+- 82
+- 87
+- 14
+- 317
+- 312
+- 308
+- 324
+- 1
+- 152
+- 10
+- 234
+- 454
+normalization_origin: nose
+normalization_scale: inter_ocular
+normalize_roll: false
+feature_configs:
+  geo:
+    groups:
+    - ear
+    - mar
+    - d_yaw
+    - d_pitch
+  geo7:
+    groups:
+    - ear
+    - mar
+    - yaw
+    - pitch
+    - roll
+    - d_yaw
+    - d_pitch
+  landmark_lstm:
+    groups:
+    - landmarks_xy
+    - ear
+    - mar
+    - d_yaw
+    - d_pitch
+  landmark_lstm_aug:
+    groups:
+    - landmarks_xy
+    - ear
+    - mar
+    - d_yaw
+    - d_pitch
+    aug_scale: 0.08
+    aug_shift: 0.1
+    aug_noise: 0.05
+window_size: 30
+stride: 15
+short_segment_policy: pad
+frame_extraction:
+  target_fps: 10
+  store_size:
+  - 128
+  - 128
+  resize_mode: letterbox
+  jpeg_quality: 95
