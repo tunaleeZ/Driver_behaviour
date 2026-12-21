@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from dbm.data.splits import make_subject_folds
 from scripts.run_experiments_3class import summarize_segment_results
 
 REPO = Path(__file__).resolve().parents[1]
@@ -46,7 +48,9 @@ def data_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
                      lm_sel=rng.uniform(0.3, 0.7, (45, 35, 2)).astype(np.float32))
             rows.append({"segment_id": sid, "subject_id": f"P{i:02d}", "label": label, "quality": "good",
                          "source": ("3MDAD", "VP")[i % 2], "source_video": f"p{i:02d}_{k}.mp4", "split": split})
-    df = pd.DataFrame(rows)
+    demo = {**rows[0], "segment_id": "SEGDEMO", "subject_id": "DSM_S94", "split": "demo"}
+    shutil.copy(root / "features/landmarks/SEG0000.npz", root / "features/landmarks/SEGDEMO.npz")
+    df = pd.DataFrame([*rows, demo])
     df.drop(columns="split").to_csv(root / "annotations/metadata.csv", index=False)
     df[["segment_id", "subject_id", "source_video", "split"]].to_csv(root / "annotations/splits.csv", index=False)
     return root
@@ -66,3 +70,18 @@ def test_seeds_mode(data_root: Path) -> None:
         assert rep[split]["macro_f1"]["n"] == 2 and set(rep[split]["per_class_f1"]) == set(CLASSES)
     results = json.loads((data_root / "outputs/landmark_3lop_v1_bigdata_s1/results.json").read_text())
     assert "segment" not in results  # train() không tự chấm test khi eval_test: false
+
+
+def test_cv_mode_holds_out_every_subject_once(data_root: Path) -> None:
+    meta = pd.read_csv(data_root / "annotations/metadata.csv")
+    meta = meta[meta["subject_id"] != "DSM_S94"]
+    folds = make_subject_folds(meta)
+    held_out = [set(f.loc[f["split"] == "test", "subject_id"]) for f in folds]
+    assert len(folds) == 5 and sum(map(len, held_out)) == 20 and set.union(*held_out) == set(meta["subject_id"])
+    for f in folds:
+        assert (f.groupby("subject_id")["split"].nunique() == 1).all()
+
+    rep = _run("cv", data_root, "--folds", "2")
+    assert rep["held_out"]["macro_f1"]["n"] == 2 and len(rep["folds"]) == 2
+    fold_meta = pd.read_csv(data_root / "experiments/cv_fold0/annotations/metadata.csv")
+    assert set(fold_meta["subject_id"]) == set(meta["subject_id"])  # DSM_S94 trong fixture bị loại

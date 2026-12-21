@@ -144,6 +144,31 @@ def make_splits(
     return result.sort_values("subject_id").reset_index(drop=True)
 
 
+def make_subject_folds(metadata_df: pd.DataFrame, n_folds: int = 5, seed: int = 42) -> list[pd.DataFrame]:
+    """Subject-disjoint CV folds stratified by label: held-out part = "test", the rest = "train"/"val".
+
+    About 1/8 of the subjects in the remaining parts become "val", so that checkpoint selection and
+    early stopping never look at the held-out part.
+    """
+    from sklearn.model_selection import StratifiedGroupKFold
+
+    df = metadata_df.reset_index(drop=True)
+    labels, subjects = df["label"], df["subject_id"].astype(str)
+    outer = StratifiedGroupKFold(n_folds, shuffle=True, random_state=seed)
+    folds = []
+    for rest, held_out in outer.split(df, labels, subjects):
+        inner = StratifiedGroupKFold(8, shuffle=True, random_state=seed)
+        _, val = next(inner.split(rest, labels[rest], subjects[rest]))
+        fold = df[["segment_id", "subject_id"]].assign(split="train")
+        fold.loc[held_out, "split"] = "test"
+        fold.loc[rest[val], "split"] = "val"
+        for name in ("train", "val", "test"):
+            missing = set(labels) - set(labels[fold["split"] == name])
+            assert not missing, f"fold {len(folds)}: {name} has no segment of {sorted(missing)}"
+        folds.append(fold)
+    return folds
+
+
 def validate_splits(
     splits_df: pd.DataFrame,
     metadata_df: pd.DataFrame,
