@@ -67,3 +67,8 @@ secrets.yaml
 !**/.gitkeep
 
 prompt.md
+
+# Large datasets, videos & auto-downloaded weights
+*.zip
+yolov8n.pt
+ft_data_*/

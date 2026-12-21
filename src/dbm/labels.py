@@ -7,6 +7,7 @@ truth).  No label name or index is hard-coded in this module.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -22,7 +23,10 @@ _LABELS_YAML_PATH: Path | None = None
 
 
 def _get_labels_yaml_path() -> Path:
-    """Locate configs/labels.yaml relative to repo root."""
+    """Locate labels YAML: env ``DBM_LABELS_YAML`` (e.g. configs/labels_3class.yaml) or configs/labels.yaml."""
+    override = os.environ.get("DBM_LABELS_YAML")
+    if override:
+        return Path(override).resolve()
     repo_root = Path(__file__).resolve().parents[2]
     return repo_root / "configs" / "labels.yaml"
 

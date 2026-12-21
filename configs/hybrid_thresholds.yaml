@@ -1,0 +1,48 @@
+# Hand-tuned thresholds for the Hybrid 3-branch inference pipeline.
+# Keep tuning_videos strictly disjoint from eval_videos (enforced by eval_hybrid_gt.py).
+
+calibration:
+  window_sec: 5.0
+  min_valid_face_ratio: 0.60
+  min_valid_ear_open: 0.18
+  max_valid_blink_open: 0.35
+  ear_open_percentile: 80
+  blink_open_percentile: 20
+  fallback_ear_open: 0.28
+  fallback_blink_open: 0.10
+  fallback_pitch_base: 0.40
+
+eye_head_rules:
+  ear_closed_ratio: 0.65          # EAR_CLOSED_THRESH = ear_open * 0.65
+  blink_closed_min: 0.38          # BLINK_CLOSED_THRESH = max(0.38, blink_open + 0.25)
+  blink_closed_margin: 0.25
+  pitch_down_margin: 0.045        # PITCH_DOWN_THRESH = pitch_base + 0.045
+  open_eye_reset_sec: 0.20
+  sleepy_closed_sec: 1.5
+  sleepy_combo_closed_sec: 1.0
+  sleepy_combo_head_down_sec: 0.6
+
+yolo_phone:
+  conf_threshold: 0.35
+  min_seen_sec: 0.50
+  hold_sec: 1.0
+  max_face_distance_ratio: 2.2    # Reject distant dashboard-mounted phone (> 2.2x face width)
+  max_stationary_sec: 4.0         # Reject completely static mounted phone far from face
+  stationary_shift_px: 8.0
+
+lstm_routing:
+  min_window_valid_ratio: 0.50    # Windows with valid_ratio < 0.50 route to YOLO instead of LSTM
+  phone_lstm_prob: 0.92
+  phone_lstm_head_down_sec: 1.5
+
+class_thresholds:
+  normal: 0.50
+  sleepy: 0.65
+  phone: 0.60
+
+# Strictly separate videos used to tune thresholds vs videos used for final reporting
+video_protocol:
+  tuning_videos:
+    - 1213.mp4
+  eval_videos:
+    - P1042751_720.mp4

@@ -24,10 +24,11 @@ def test_window_edges_and_short_policy():
     windows = make_windows(values, "SEG000001", 0, 4, 3)
     assert [window.start for window in windows] == [0, 3, 6]
     assert all(window.values.shape == (4, 2) for window in windows)
-    padded = make_windows(values[:2], "SEG000001", 0, 4, 2)[0]
+    padded = make_windows(values[:2], "SEG000001", 0, 4, 2, "pad")[0]
     np.testing.assert_array_equal(padded.values[-1], values[1])
     assert padded.padded
     assert make_windows(values[:2], "SEG000001", 0, 4, 2, "drop") == []
+    assert make_windows(values[:2], "SEG000001", 0, 4, 2) == []  # default policy is "drop"
 
 
 def test_stats_fit_from_given_training_arrays_only():

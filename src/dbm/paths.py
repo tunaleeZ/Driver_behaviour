@@ -210,7 +210,9 @@ class DatasetPaths:
 
     @property
     def outputs(self) -> Path:
-        """outputs/ — training run directories."""
+        """outputs/ — training run directories (env ``DBM_OUTPUTS_DIR`` overrides)."""
+        if "DBM_OUTPUTS_DIR" in os.environ:
+            return Path(os.environ["DBM_OUTPUTS_DIR"]).resolve()
         cfg = _load_paths_yaml()
         if "outputs_dir" in cfg:
             p = Path(cfg["outputs_dir"])

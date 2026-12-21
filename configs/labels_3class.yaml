@@ -1,0 +1,7 @@
+# Nhãn 3 lớp cho đồ án (normal/sleepy/phone). Dùng bằng: export DBM_LABELS_YAML=configs/labels_3class.yaml
+# configs/labels.yaml (5 lớp gốc) giữ nguyên để các test/pipeline cũ không vỡ.
+labels:
+  - {index: 0, name: normal}
+  - {index: 1, name: sleepy}
+  - {index: 2, name: phone}
+num_classes: 3

@@ -1,0 +1,12 @@
+aspect_ratios:
+  3MDAD: null
+  DSM: null
+  DriverMVT: null
+  NITYMED: 1.7777777777777777
+  NTHU_DDD: 1.3333333333333333
+  VP: null
+  YawDD: 1.3333333333333333
+  preprocessed_dataset: null
+inter_ocular_landmarks:
+  left_eye: 263
+  right_eye: 33

@@ -14,14 +14,14 @@ import pandas as pd
 import cv2
 import torch
 import yaml
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from dbm.baselines.threshold_rule import grid_search_thresholds
 from dbm.config import load_config, save_config
 from dbm.data.datasets import GeoSequenceDataset, FrameClipDataset, compose_features
 from dbm.data.transforms import resize_frame
 from dbm.data.stats import fit_feature_stats, save_stats
-from dbm.labels import label_to_index, num_classes
+from dbm.labels import _get_labels_yaml_path, label_to_index, num_classes
 from dbm.logging_utils import setup_logging
 from dbm.losses import build_loss, class_weights_from_labels
 from dbm.metrics import aggregate_segment_probabilities, classification_metrics
@@ -50,6 +50,11 @@ def _load_feature_config(repo: Path, variant: str) -> dict:
                 "normalization_scale": cfg.get("normalization_scale", "inter_ocular"),
                 "normalize_roll": bool(cfg.get("normalize_roll", False)),
                 "selected_landmarks": cfg.get("selected_landmarks", [])}
+    # Top-level dataset knobs (valid-ratio filter, train caps, source weights); per-variant keys win.
+    for key in ("min_valid_ratio", "valid_ratio_mode", "train_cap_per_source_class",
+                "train_cap_per_subject", "use_source_class_weights"):
+        if key in cfg:
+            selected.setdefault(key, cfg[key])
     return selected
 
 
@@ -142,17 +147,29 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
                                    tuple(stats["mean"]), tuple(stats["std"]))
     else:
         feature_config = _load_feature_config(repo, str(config.get("feature_config", "geo")))
+        feature_config.setdefault("seed", int(config.get("seed", 42)))
+        policy = config.get("short_segment_policy", "drop")
+        if policy not in ("drop", "pad"):
+            raise ValueError(f"short_segment_policy={policy!r}: LSTM chưa dùng window mask, chỉ hỗ trợ 'drop' hoặc 'pad'")
         stats = _train_stats(metadata, splits, paths.landmarks, feature_config)
         train_ds = GeoSequenceDataset(metadata, splits, paths.landmarks, "train", feature_config,
-                                      config["window_size"], config["stride"], config.get("short_segment_policy", "pad"), stats)
+                                      config["window_size"], config["stride"], policy, stats)
         val_ds = GeoSequenceDataset(metadata, splits, paths.landmarks, "val", feature_config,
-                                    config["window_size"], config["stride"], config.get("short_segment_policy", "pad"), stats)
+                                    config["window_size"], config["stride"], policy, stats)
         test_ds = GeoSequenceDataset(metadata, splits, paths.landmarks, "test", feature_config,
-                                     config["window_size"], config["stride"], config.get("short_segment_policy", "pad"), stats)
+                                     config["window_size"], config["stride"], policy, stats)
     if not train_ds or not val_ds:
         raise ValueError("Train and validation datasets must contain at least one window")
-    train_loader = DataLoader(train_ds, batch_size=int(config["batch_size"]), shuffle=True,
-                              num_workers=int(config.get("num_workers", 0)), worker_init_fn=worker_init_fn)
+    sample_weights = getattr(train_ds, "sample_weights", None)
+    if sample_weights is not None and config.get("use_sample_weights", True):
+        # valid_ratio (và 1/n(source,class) nếu bật) -> lấy mẫu có trọng số, mỗi epoch vẫn len(train_ds) mẫu.
+        gen = torch.Generator().manual_seed(int(config.get("seed", 42)))
+        sampler = WeightedRandomSampler(sample_weights, num_samples=len(train_ds), replacement=True, generator=gen)
+        train_loader = DataLoader(train_ds, batch_size=int(config["batch_size"]), sampler=sampler,
+                                  num_workers=int(config.get("num_workers", 0)), worker_init_fn=worker_init_fn)
+    else:
+        train_loader = DataLoader(train_ds, batch_size=int(config["batch_size"]), shuffle=True,
+                                  num_workers=int(config.get("num_workers", 0)), worker_init_fn=worker_init_fn)
     val_loader = DataLoader(val_ds, batch_size=int(config["batch_size"]), shuffle=False,
                             num_workers=int(config.get("num_workers", 0)), worker_init_fn=worker_init_fn)
     test_loader = DataLoader(test_ds, batch_size=int(config["batch_size"]), shuffle=False,
@@ -166,7 +183,7 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
                            float(config.get("focal_gamma", 2.0)), cost_lambda=float(config.get("cost_sensitive_lambda", .5)))
     if config.get("loss") == "cost_sensitive":
         cost_raw = yaml.safe_load((repo / "configs" / "cost_matrix.yaml").read_text(encoding="utf-8"))["cost_matrix"]
-        names = yaml.safe_load((repo / "configs" / "labels.yaml").read_text(encoding="utf-8"))["labels"]
+        names = yaml.safe_load(_get_labels_yaml_path().read_text(encoding="utf-8"))["labels"]
         order = [item["name"] for item in sorted(names, key=lambda item: item["index"])]
         criterion = build_loss("cost_sensitive", weights, cost_matrix=torch.tensor([cost_raw[name] for name in order]),
                                cost_lambda=float(config.get("cost_sensitive_lambda", .5))).to(device)

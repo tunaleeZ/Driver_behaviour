@@ -40,7 +40,7 @@ def evaluate(checkpoint_path: Path, root: Path | None = None, work_root: Path | 
         from dbm.train import _load_feature_config
         feature_config = _load_feature_config(repo, str(cfg["feature_config"]))
         dataset = GeoSequenceDataset(metadata, splits, paths.landmarks, split_name, feature_config,
-                                     cfg["window_size"], cfg["stride"], cfg.get("short_segment_policy", "pad"), stats)
+                                     cfg["window_size"], cfg["stride"], cfg.get("short_segment_policy", "drop"), stats)
     if not dataset:
         raise ValueError(f"No windows found for split {split_name!r}")
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)

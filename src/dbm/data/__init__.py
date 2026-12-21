@@ -1,2 +1,1 @@
-"""src/dbm/data/__init__.py"""
-
+"""Data loading, windowing, sampling, and split-guard utilities."""

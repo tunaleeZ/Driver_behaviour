@@ -16,3 +16,5 @@ tqdm>=4.65.0
 pytest>=7.4.0
 imageio-ffmpeg>=0.4.9
 
+ultralytics
+gdown

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -10,10 +12,108 @@ import torch
 import cv2
 from torch.utils.data import Dataset
 
+from dbm.data.sources import canonical_source
+from dbm.data.sampling import cap_train_windows, compute_source_class_weights
 from dbm.data.stats import normalize_features
 from dbm.data.transforms import resize_frame
 from dbm.data.windows import Window, make_windows
 from dbm.labels import label_to_index
+
+logger = logging.getLogger(__name__)
+
+
+def infer_source_name(row: dict) -> str:
+    """Canonical source of a metadata row (same keys as configs/aspect_ratios.yaml)."""
+    for key in ("source", "source_dataset", "dataset", "source_zip"):
+        name = canonical_source(row.get(key))
+        if name != "unknown":
+            return name
+    sid = str(row.get("segment_id", ""))
+    for prefix, name in (("SEG90", "3MDAD"), ("SEG80", "DSM"), ("SEG70", "VP"),
+                         ("SEG92", "YawDD"), ("SEG93", "NTHU_DDD")):
+        if sid.startswith(prefix):
+            return name
+    return "unknown"
+
+
+def log_dropped_short_clips(dropped_counts: Counter, split: str, policy: str) -> None:
+    """Log dropped short clips grouped by (source, label)."""
+    assert isinstance(dropped_counts, Counter)
+    if not dropped_counts:
+        return
+    total = sum(dropped_counts.values())
+    parts = [f"({src}, {lbl})={cnt}" for (src, lbl), cnt in sorted(dropped_counts.items())]
+    logger.info(
+        "[%s] Dropped %d short clips (policy=%s): %s",
+        split,
+        total,
+        policy,
+        ", ".join(parts),
+    )
+
+
+def filter_windows_by_valid_ratio(
+    windows: list[Window],
+    valid: np.ndarray,
+    window_size: int,
+    min_valid_ratio: float = 0.5,
+    valid_ratio_mode: str = "weight",
+    source: str = "unknown",
+    subject_id: str = "",
+) -> tuple[list[Window], int]:
+    """Keep windows with valid_ratio >= min_valid_ratio; optionally append valid_ratio channel."""
+    assert 0.0 <= min_valid_ratio <= 1.0, f"Invalid min_valid_ratio: {min_valid_ratio}"
+    assert valid_ratio_mode in {"weight", "channel", "none"}, f"Unknown valid_ratio_mode: {valid_ratio_mode}"
+    valid_arr = np.asarray(valid, dtype=bool)
+    kept: list[Window] = []
+    dropped = 0
+    for w in windows:
+        sl = valid_arr[w.start : min(w.start + window_size, len(valid_arr))]
+        ratio = float(sl.mean()) if len(sl) > 0 else 0.0
+        if ratio < min_valid_ratio:
+            dropped += 1
+            continue
+        vals = w.values
+        if valid_ratio_mode == "channel":
+            ratio_col = np.full((vals.shape[0], 1), ratio, dtype=vals.dtype)
+            vals = np.concatenate([vals, ratio_col], axis=1)
+        kept.append(
+            Window(
+                values=vals,
+                segment_id=w.segment_id,
+                label=w.label,
+                start=w.start,
+                padded=w.padded,
+                mask=w.mask,
+                valid_ratio=ratio,
+                source=source,
+                subject_id=subject_id,
+            )
+        )
+    assert len(kept) + dropped == len(windows)
+    return kept, dropped
+
+
+def log_window_drop_rates(
+    total_by_group: Counter,
+    dropped_by_group: Counter,
+    split: str,
+    min_valid_ratio: float,
+) -> dict[tuple[str, str], float]:
+    """Print and log per-(source, label) window drop rate."""
+    rates: dict[tuple[str, str], float] = {}
+    lines = []
+    for key in sorted(total_by_group.keys()):
+        tot = total_by_group[key]
+        drp = dropped_by_group.get(key, 0)
+        rate = (drp / tot) if tot > 0 else 0.0
+        rates[key] = rate
+        lines.append(f"({key[0]}, {key[1]}): {drp}/{tot} ({rate * 100:.1f}%)")
+    if lines:
+        msg = f"[{split}] Window drop rate (min_valid_ratio={min_valid_ratio:.2f}): " + "; ".join(lines)
+        logger.info(msg)
+        print(msg)
+    return rates
 
 
 FEATURE_COLUMNS = {"ear": (0,), "mar": (1,), "yaw": (4,), "pitch": (5,), "roll": (6,), "d_yaw": (7,), "d_pitch": (8,)}
@@ -94,14 +194,23 @@ class GeoSequenceDataset(Dataset):
 
     def __init__(self, metadata: pd.DataFrame, splits: pd.DataFrame, feature_root: str | Path,
                  split: str, feature_config: dict, window_size: int = 30, stride: int = 15,
-                 short_segment_policy: str = "pad", stats: dict | None = None):
+                 short_segment_policy: str = "drop", stats: dict | None = None):
         self.feature_root = Path(feature_root)
         self.stats = stats
+        self.is_train = (split == "train")
+        self.aug_noise = float(feature_config.get("aug_noise", 0.0))
+        self.aug_shift = float(feature_config.get("aug_shift", 0.0))
+        self.aug_scale = float(feature_config.get("aug_scale", 0.0))
         subject_splits = dict(zip(splits["subject_id"].astype(str), splits["split"].astype(str)))
         rows = metadata.copy()
         rows = rows[rows["quality"].astype(str).str.lower() != "bad"]
         rows = rows[rows["subject_id"].astype(str).map(subject_splits) == split]
         self.windows: list[Window] = []
+        self.dropped_short_by_source_label: Counter = Counter()
+        self.total_windows_by_source_label: Counter = Counter()
+        self.dropped_invalid_by_source_label: Counter = Counter()
+        min_valid_ratio = float(feature_config.get("min_valid_ratio", 0.5))
+        valid_ratio_mode = str(feature_config.get("valid_ratio_mode", "weight"))
         for row in rows.to_dict("records"):
             path = self.feature_root / f"{row['segment_id']}.npz"
             if not path.is_file():
@@ -111,21 +220,70 @@ class GeoSequenceDataset(Dataset):
             values = compose_features(data, feature_config)
             if stats is not None:
                 values = normalize_features(values, stats)
-            windows = make_windows(values, str(row["segment_id"]), label_to_index(str(row["label"])),
+            src_name = infer_source_name(row)
+            lbl_name = str(row["label"])
+            subj_id = str(row["subject_id"])
+            windows = make_windows(values, str(row["segment_id"]), label_to_index(lbl_name),
                                    window_size, stride, short_segment_policy)
+            if not windows and len(values) < window_size:
+                self.dropped_short_by_source_label[(src_name, lbl_name)] += 1
+            self.total_windows_by_source_label[(src_name, lbl_name)] += len(windows)
             if "valid" in data:
-                valid = np.asarray(data["valid"], dtype=bool)
-                min_valid_ratio = float(feature_config.get("min_valid_ratio", 0.8))
-                windows = [window for window in windows
-                           if valid[window.start:min(window.start + window_size, len(valid))].mean() >= min_valid_ratio]
+                windows, n_dropped = filter_windows_by_valid_ratio(
+                    windows,
+                    data["valid"],
+                    window_size=window_size,
+                    min_valid_ratio=min_valid_ratio,
+                    valid_ratio_mode=valid_ratio_mode,
+                    source=src_name,
+                    subject_id=subj_id,
+                )
+                self.dropped_invalid_by_source_label[(src_name, lbl_name)] += n_dropped
+            else:
+                windows = [
+                    Window(w.values, w.segment_id, w.label, w.start, w.padded, w.mask, 1.0, src_name, subj_id)
+                    for w in windows
+                ]
             self.windows.extend(windows)
+        cap_sc = feature_config.get("train_cap_per_source_class", 300)
+        cap_subj = feature_config.get("train_cap_per_subject", 100)
+        self.windows = cap_train_windows(
+            self.windows,
+            split=split,
+            max_per_source_class=int(cap_sc) if cap_sc is not None else None,
+            max_per_subject=int(cap_subj) if cap_subj is not None else None,
+            seed=int(feature_config.get("seed", 42)),
+        )
+        base_weights = [
+            (w.valid_ratio if valid_ratio_mode == "weight" else 1.0) for w in self.windows
+        ]
+        if bool(feature_config.get("use_source_class_weights", False)) and self.is_train:
+            sc_weights = compute_source_class_weights(self.windows, normalize_mean_one=True)
+            self.sample_weights = [b * s for b, s in zip(base_weights, sc_weights)]
+        else:
+            self.sample_weights = base_weights
+        log_dropped_short_clips(self.dropped_short_by_source_label, split, short_segment_policy)
+        self.window_drop_rates = log_window_drop_rates(
+            self.total_windows_by_source_label,
+            self.dropped_invalid_by_source_label,
+            split,
+            min_valid_ratio,
+        )
 
     def __len__(self) -> int:
         return len(self.windows)
 
     def __getitem__(self, index: int):
         item = self.windows[index]
-        return (torch.from_numpy(item.values.copy()), torch.tensor(item.label, dtype=torch.long),
+        vals = item.values.copy()
+        if self.is_train and (self.aug_noise > 0 or self.aug_shift > 0 or self.aug_scale > 0):
+            if self.aug_scale > 0:
+                vals = vals * np.random.uniform(1.0 - self.aug_scale, 1.0 + self.aug_scale, size=(1, vals.shape[1])).astype(np.float32)
+            if self.aug_shift > 0:
+                vals = vals + np.random.normal(0.0, self.aug_shift, size=(1, vals.shape[1])).astype(np.float32)
+            if self.aug_noise > 0:
+                vals = vals + np.random.normal(0.0, self.aug_noise, size=vals.shape).astype(np.float32)
+        return (torch.from_numpy(vals), torch.tensor(item.label, dtype=torch.long),
                 item.segment_id, item.padded)
 
 

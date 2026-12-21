@@ -241,3 +241,25 @@ Tests chạy được trên CPU, không cần dữ liệu thật, không cần I
 - [docs/KAGGLE_GUIDE.md](docs/KAGGLE_GUIDE.md) — Hướng dẫn chạy trên Kaggle.
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) — Nhật ký thực nghiệm.
 
+
+---
+
+## Pipeline 3 lớp (normal / sleepy / phone) — 7 nguồn
+
+Nhánh `fix/all-code-v2` = code lõi của `main` + các sửa đổi của `fix/all-code` (hybrid, split guard, sampling, ablation) + sửa lỗi để train được.
+
+```bash
+export PYTHONPATH=src            # bắt buộc: gói `dbm` trùng tên module chuẩn `dbm` của Python
+python scripts/prepare_7sources.py --zip-dir <thư mục 7 zip> --out <DATA>
+python scripts/make_npz_v2.py --input-dir <DATA>/legacy_npz --output-dir <DATA>/features/landmarks \
+       --metadata <DATA>/annotations/metadata.csv [--aspect-ratio 3MDAD=W/H ...]
+python scripts/train_3class_7sources.py --data-root <DATA>
+```
+
+Hoặc chạy `notebooks/colab_3class_7sources.ipynb` trên Colab.
+
+- **Split chuẩn:** `configs/subject_video_split_map.csv` (tạo bằng `scripts/export_split_map.py` từ file audit). `DSM_S94` / `P1042751_720.mp4` có split `demo`, bị loại khỏi train/val/test.
+- **Nhãn 3 lớp:** `configs/labels_3class.yaml`, bật bằng biến môi trường `DBM_LABELS_YAML` (script train tự đặt). `configs/labels.yaml` vẫn là 5 lớp gốc.
+- **Aspect ratio:** `configs/aspect_ratios.yaml`; nguồn nào còn `null` thì **không** được hiệu chỉnh (W/H thật của 3MDAD, DSM, VP, DriverMVT chưa được xác minh).
+- **Trọng số mẫu:** `train.py` dùng `GeoSequenceDataset.sample_weights` (valid_ratio, tuỳ chọn 1/n(source,class)) qua `WeightedRandomSampler`; tắt bằng `use_sample_weights: false` trong config model.
+- **Số liệu cũ** (Test Seg F1 91.56% ...) được đo **trước** khi loại `P1042751_720.mp4` khỏi train và trước khi sửa resample/caps; phải train lại để có số liệu mới.
