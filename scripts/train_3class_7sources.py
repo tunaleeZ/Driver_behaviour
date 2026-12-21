@@ -319,34 +319,49 @@ runs = [
 ]
 
 rows = []
+val_results_by_run = {}
+cfg_paths_by_run = {}
 for run_name, base, edits in runs:
     cfg = copy.deepcopy(base)
     cfg.update(edits)
     cfg_path = TMP_CFG_DIR / f"{run_name}.yaml"
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    cfg_paths_by_run[run_name] = cfg_path
 
     print(f"\n================ TRAIN {run_name} ================", flush=True)
     run_live([sys.executable, "-m", "dbm.train", "--root", str(DATA), "--config", str(cfg_path), "--run-name", run_name])
 
+    # Chỉ đánh giá trên tập val để chọn mô hình tốt nhất (không nhìn test trong vòng chọn)
     val_res = eval_split(run_name, cfg_path, "val")
-    test_res = eval_split(run_name, cfg_path, "test")
+    val_results_by_run[run_name] = val_res
     rows.append({
         "run": run_name,
         "val_win_f1": round(val_res["window"]["macro_f1"], 4),
         "val_seg_acc": round(val_res["segment"]["accuracy"], 4),
         "val_seg_f1": round(val_res["segment"]["macro_f1"], 4),
         "val_phone_rec": round(val_res["segment"]["per_class"][2]["recall"], 4),
-        "test_win_f1": round(test_res["window"]["macro_f1"], 4),
-        "test_seg_acc": round(test_res["segment"]["accuracy"], 4),
-        "test_seg_f1": round(test_res["segment"]["macro_f1"], 4),
-        "test_norm_f1": round(test_res["segment"]["per_class"][0]["f1"], 4),
-        "test_sleep_f1": round(test_res["segment"]["per_class"][1]["f1"], 4),
-        "test_phone_f1": round(test_res["segment"]["per_class"][2]["f1"], 4),
     })
 
     dst = DRIVE_DIR / run_name
     if dst.exists(): shutil.rmtree(dst)
     shutil.copytree(REPO / "outputs" / run_name, dst)
 
-print("\n================ KẾT QUẢ BỘ 7 NGUỒN (BIG DATA) ================")
+print("\n================ KẾT QUẢ VALIDATION (CHỌN MÔ HÌNH TỐT NHẤT) ================")
 print(pd.DataFrame(rows).to_string(index=False))
+
+# Chọn đúng 1 mô hình tốt nhất theo val_seg_f1 và đánh giá tập test ĐÚNG MỘT LẦN
+best_run = max(val_results_by_run, key=lambda k: val_results_by_run[k]["segment"]["macro_f1"])
+best_val_f1 = val_results_by_run[best_run]["segment"]["macro_f1"]
+print(f"\n>>> Chọn mô hình tốt nhất theo VAL (segment macro-F1={best_val_f1:.4f}): {best_run}")
+test_res = eval_split(best_run, cfg_paths_by_run[best_run], "test")
+test_row = {
+    "selected_run": best_run,
+    "test_win_f1": round(test_res["window"]["macro_f1"], 4),
+    "test_seg_acc": round(test_res["segment"]["accuracy"], 4),
+    "test_seg_f1": round(test_res["segment"]["macro_f1"], 4),
+    "test_norm_f1": round(test_res["segment"]["per_class"][0]["f1"], 4),
+    "test_sleep_f1": round(test_res["segment"]["per_class"][1]["f1"], 4),
+    "test_phone_f1": round(test_res["segment"]["per_class"][2]["f1"], 4),
+}
+print("\n================ BÁO CÁO TEST (MỘT LẦN DUY NHẤT CHO BẢN TỐT NHẤT THEO VAL) ================")
+print(pd.DataFrame([test_row]).to_string(index=False))
