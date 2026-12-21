@@ -7,16 +7,23 @@ import numpy as np
 _SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
-from dbm.hybrid import BranchConfig, decide_hybrid_frame, summarize_event_contributions
+from dbm.hybrid import BranchConfig, decide_hybrid_frame, load_hybrid_thresholds, summarize_event_contributions
 
 _parser = argparse.ArgumentParser(description="Hybrid 3-branch driver behavior inference demo.")
 _parser.add_argument("--video-name", type=str, default="P1042751_720.mp4")
+_parser.add_argument("--thresholds-config", type=Path, default=Path(__file__).resolve().parents[1] / "configs/hybrid_thresholds.yaml")
 _parser.add_argument("--disable-lstm", action="store_true", help="Tắt nhánh Landmark-LSTM")
 _parser.add_argument("--disable-rules", action="store_true", help="Tắt nhánh luật mắt/đầu (MediaPipe)")
 _parser.add_argument("--disable-yolo", action="store_true", help="Tắt nhánh YOLOv8n cell phone")
 _args, _ = _parser.parse_known_args()
 
 VIDEO_NAME = _args.video_name
+HYBRID_CFG = load_hybrid_thresholds(_args.thresholds_config)
+RAW_CFG = HYBRID_CFG["raw"]
+CAL_CFG = RAW_CFG["calibration"]
+EH_CFG = RAW_CFG["eye_head_rules"]
+YOLO_CFG = RAW_CFG["yolo_phone"]
+ROUTE_CFG = RAW_CFG["lstm_routing"]
 BRANCH_CFG = BranchConfig(
     enable_lstm=not _args.disable_lstm,
     enable_rules=not _args.disable_rules,
@@ -191,7 +198,7 @@ while True:
         else:
             last_fbox, last_ear, last_blink, last_pitch = None, np.nan, 0.0, np.nan
     if idx % 3 == 0:
-        yres = yolo.predict(frame, classes=[67], conf=0.35, imgsz=640, verbose=False)[0]
+        yres = yolo.predict(frame, classes=[67], conf=float(YOLO_CFG["conf_threshold"]), imgsz=640, verbose=False)[0]
         if len(yres.boxes) > 0:
             bi = int(np.argmax(yres.boxes.conf.cpu().numpy()))
             b = yres.boxes.xyxy[bi].cpu().numpy().astype(int)
@@ -215,11 +222,11 @@ ear_open   = float(np.percentile(init_ears, 80)) if len(init_ears) >= 10 else 0.
 blink_open = float(np.percentile(init_blinks, 20)) if len(init_blinks) >= 10 else 0.10
 pitch_base = float(np.median(init_pitch)) if len(init_pitch) >= 10 else 0.40
 
-EAR_CLOSED_THRESH   = ear_open * 0.65
-BLINK_CLOSED_THRESH = max(0.38, blink_open + 0.25)
-PITCH_DOWN_THRESH   = pitch_base + 0.045
+EAR_CLOSED_THRESH   = ear_open * float(EH_CFG["ear_closed_ratio"])
+BLINK_CLOSED_THRESH = max(float(EH_CFG["blink_closed_min"]), blink_open + float(EH_CFG["blink_closed_margin"]))
+PITCH_DOWN_THRESH   = pitch_base + float(EH_CFG["pitch_down_margin"])
 
-THRESH = {"normal": 0.50, "sleepy": 0.65, "phone": 0.60}
+THRESH = dict(HYBRID_CFG["class_thresholds"])
 COLORS = {"normal": (60, 210, 95), "sleepy": (50, 70, 245), "phone": (0, 165, 255), "no_face": (175, 175, 175)}
 
 cap = cv2.VideoCapture(str(VIDEO_CLEAN))
@@ -248,7 +255,7 @@ while True:
         max_closed_seen = max(max_closed_seen, closed_sec)
     else:
         open_grace += dt
-        if open_grace >= 0.20:
+        if open_grace >= float(EH_CFG["open_eye_reset_sec"]):
             closed_sec = 0.0
 
     # Cúi đầu liên tục
@@ -258,8 +265,8 @@ while True:
     if pbox is not None:
         phone_seen_sec += dt
         last_yolo_conf = pbox[4]
-        if phone_seen_sec >= 0.50:       # Phải thấy liên tục >= 0.5s mới xác nhận điện thoại thật
-            phone_hold_sec = 1.0         # Giữ mượt 1.0s
+        if phone_seen_sec >= float(YOLO_CFG["min_seen_sec"]):
+            phone_hold_sec = float(YOLO_CFG["hold_sec"])
     else:
         phone_seen_sec = max(0.0, phone_seen_sec - 2.0 * dt)
         phone_hold_sec = max(0.0, phone_hold_sec - dt)
@@ -273,7 +280,7 @@ while True:
         last_yolo_conf=last_yolo_conf,
         lstm_probs=lstm_probs,
         branches=BRANCH_CFG,
-        thresholds={"class_thresholds": THRESH},
+        thresholds=HYBRID_CFG,
     )
     pred_cls, pred_conf = decision.pred_cls, decision.pred_conf
     frame_logs.append({"t": round(t, 3), **decision.to_dict()})

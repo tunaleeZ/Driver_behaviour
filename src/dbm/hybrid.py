@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Sequence
+
+import yaml
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,26 @@ DEFAULT_THRESHOLDS = {
     "phone_lstm_head_down_sec": 1.5,
     "class_thresholds": {"normal": 0.50, "sleepy": 0.65, "phone": 0.60},
 }
+
+
+def load_hybrid_thresholds(config_path: Path | str) -> dict:
+    """Load hybrid thresholds YAML and flatten rule/routing keys for decide_hybrid_frame."""
+    path = Path(config_path)
+    assert path.is_file(), f"Hybrid thresholds config not found: {path}"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    eh = raw.get("eye_head_rules", {})
+    lr = raw.get("lstm_routing", {})
+    merged = {
+        **DEFAULT_THRESHOLDS,
+        "sleepy_closed_sec": float(eh.get("sleepy_closed_sec", DEFAULT_THRESHOLDS["sleepy_closed_sec"])),
+        "sleepy_combo_closed_sec": float(eh.get("sleepy_combo_closed_sec", DEFAULT_THRESHOLDS["sleepy_combo_closed_sec"])),
+        "sleepy_combo_head_down_sec": float(eh.get("sleepy_combo_head_down_sec", DEFAULT_THRESHOLDS["sleepy_combo_head_down_sec"])),
+        "phone_lstm_prob": float(lr.get("phone_lstm_prob", DEFAULT_THRESHOLDS["phone_lstm_prob"])),
+        "phone_lstm_head_down_sec": float(lr.get("phone_lstm_head_down_sec", DEFAULT_THRESHOLDS["phone_lstm_head_down_sec"])),
+        "class_thresholds": dict(raw.get("class_thresholds", DEFAULT_THRESHOLDS["class_thresholds"])),
+        "raw": raw,
+    }
+    return merged
 
 
 def decide_hybrid_frame(
