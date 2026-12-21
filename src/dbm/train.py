@@ -173,7 +173,7 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
     val_loader = DataLoader(val_ds, batch_size=int(config["batch_size"]), shuffle=False,
                             num_workers=int(config.get("num_workers", 0)), worker_init_fn=worker_init_fn)
     test_loader = DataLoader(test_ds, batch_size=int(config["batch_size"]), shuffle=False,
-                             num_workers=int(config.get("num_workers", 0)), worker_init_fn=worker_init_fn) if len(test_ds) else None
+                             num_workers=int(config.get("num_workers", 0)), worker_init_fn=worker_init_fn) if len(test_ds) and config.get("eval_test", True) else None
     feature_dim = train_ds[0][0].shape[-1] if not cnn_model else None
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = (build_cnn_lstm(config) if cnn_model else build_lstm(config, feature_dim)).to(device)
