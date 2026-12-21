@@ -150,18 +150,21 @@ def make_subject_folds(metadata_df: pd.DataFrame, n_folds: int = 5, seed: int = 
     About 1/8 of the subjects in the remaining parts become "val", so that checkpoint selection and
     early stopping never look at the held-out part.
     """
-    from sklearn.model_selection import StratifiedGroupKFold
+    from sklearn.model_selection import StratifiedKFold
 
     df = metadata_df.reset_index(drop=True)
     labels, subjects = df["label"], df["subject_id"].astype(str)
-    outer = StratifiedGroupKFold(n_folds, shuffle=True, random_state=seed)
+    # One stratum per set of classes a subject has. Stratifying segments instead (StratifiedGroupKFold)
+    # gives very uneven folds here: two DriverMVT subjects own 148 of the 791 segments.
+    strata = labels.groupby(subjects).agg(lambda x: "+".join(sorted(set(x))))
     folds = []
-    for rest, held_out in outer.split(df, labels, subjects):
-        inner = StratifiedGroupKFold(8, shuffle=True, random_state=seed)
-        _, val = next(inner.split(rest, labels[rest], subjects[rest]))
-        fold = df[["segment_id", "subject_id"]].assign(split="train")
-        fold.loc[held_out, "split"] = "test"
-        fold.loc[rest[val], "split"] = "val"
+    for rest, held_out in StratifiedKFold(n_folds, shuffle=True, random_state=seed).split(strata, strata):
+        inner = StratifiedKFold(8, shuffle=True, random_state=seed)
+        _, val = next(inner.split(rest, strata.iloc[rest]))
+        split_of = pd.Series("train", index=strata.index)
+        split_of.iloc[held_out] = "test"
+        split_of.iloc[rest[val]] = "val"
+        fold = df[["segment_id", "subject_id"]].assign(split=subjects.map(split_of))
         for name in ("train", "val", "test"):
             missing = set(labels) - set(labels[fold["split"] == name])
             assert not missing, f"fold {len(folds)}: {name} has no segment of {sorted(missing)}"

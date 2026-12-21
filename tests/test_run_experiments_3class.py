@@ -111,3 +111,11 @@ def test_reg_mode_selects_by_val_mean_without_touching_test(data_root: Path) -> 
     best = torch.load(run / "best.pt", map_location="cpu", weights_only=False)["epoch"]
     assert best == hist.loc[hist["val_loss"].idxmin(), "epoch"]  # best.pt = epoch có val loss thấp nhất
     assert not list(run.glob("test_results.json"))
+
+
+def test_folds_stay_balanced_when_few_subjects_own_most_segments() -> None:
+    rows = [(f"N{i}", "normal") for i in range(60)] + [(f"A{i}", c) for i in range(40) for c in CLASSES]
+    rows += [("BIG", c) for c in CLASSES for _ in range(50)]
+    meta = pd.DataFrame(rows, columns=["subject_id", "label"]).assign(segment_id=lambda d: d.index.astype(str))
+    for fold in make_subject_folds(meta):  # hàm tự assert mỗi phần có đủ 3 lớp
+        assert 19 <= fold.loc[fold["split"] == "test", "subject_id"].nunique() <= 22
