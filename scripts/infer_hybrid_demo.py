@@ -7,7 +7,14 @@ import numpy as np
 _SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
-from dbm.hybrid import BranchConfig, decide_hybrid_frame, load_hybrid_thresholds, summarize_event_contributions
+from dbm.hybrid import (
+    BranchConfig,
+    calibrate_baseline_with_quality_check,
+    decide_hybrid_frame,
+    is_phone_near_driver,
+    load_hybrid_thresholds,
+    summarize_event_contributions,
+)
 
 _parser = argparse.ArgumentParser(description="Hybrid 3-branch driver behavior inference demo.")
 _parser.add_argument("--video-name", type=str, default="P1042751_720.mp4")
@@ -211,16 +218,18 @@ while True:
 cap.release()
 face_det.close()
 
-# 4. Hiệu chuẩn 5s đầu + Hợp nhất ngưỡng + Vẽ HUD tối giản & nén H.264
-print("4/4 Đang vẽ HUD & nén H.264...")
-init_n = min(idx, int(fps * 5.0))
-init_ears   = ear_series[:init_n][~np.isnan(ear_series[:init_n])]
-init_blinks = blink_series[:init_n]
-init_pitch  = pitch_series[:init_n][~np.isnan(pitch_series[:init_n])]
-
-ear_open   = float(np.percentile(init_ears, 80)) if len(init_ears) >= 10 else 0.28
-blink_open = float(np.percentile(init_blinks, 20)) if len(init_blinks) >= 10 else 0.10
-pitch_base = float(np.median(init_pitch)) if len(init_pitch) >= 10 else 0.40
+# 4. Hiệu chuẩn 5s đầu có kiểm tra chất lượng (từ chối & hiệu chuẩn lại nếu EAR quá thấp hoặc mất mặt)
+print("4/4 Đang hiệu chuẩn, vẽ HUD & nén H.264...")
+cal_res = calibrate_baseline_with_quality_check(
+    ear_series[:idx], blink_series[:idx], pitch_series[:idx], fps=fps, cal_cfg=CAL_CFG
+)
+ear_open   = cal_res["ear_open"]
+blink_open = cal_res["blink_open"]
+pitch_base = cal_res["pitch_base"]
+print(
+    f"Hiệu chuẩn: accepted={cal_res['accepted']} | start={cal_res['window_start_sec']}s "
+    f"| attempts={cal_res['attempts']} | EAR={ear_open:.3f}, blink={blink_open:.3f}, pitch={pitch_base:.3f}"
+)
 
 EAR_CLOSED_THRESH   = ear_open * float(EH_CFG["ear_closed_ratio"])
 BLINK_CLOSED_THRESH = max(float(EH_CFG["blink_closed_min"]), blink_open + float(EH_CFG["blink_closed_margin"]))
@@ -261,10 +270,20 @@ while True:
     # Cúi đầu liên tục
     head_down_sec = head_down_sec + dt if (fbox is not None and pit_v > PITCH_DOWN_THRESH) else max(0.0, head_down_sec - 2.0 * dt)
 
-    # Giữ mượt YOLO phone
-    if pbox is not None:
+    # Giữ mượt YOLO phone + lọc điện thoại đặt trên giá (phải gần mặt hoặc tay)
+    valid_phone_box = (
+        pbox
+        if is_phone_near_driver(
+            pbox,
+            fbox,
+            max_face_distance_ratio=float(YOLO_CFG["max_face_distance_ratio"]),
+            allow_without_face=False,
+        )
+        else None
+    )
+    if valid_phone_box is not None:
         phone_seen_sec += dt
-        last_yolo_conf = pbox[4]
+        last_yolo_conf = valid_phone_box[4]
         if phone_seen_sec >= float(YOLO_CFG["min_seen_sec"]):
             phone_hold_sec = float(YOLO_CFG["hold_sec"])
     else:

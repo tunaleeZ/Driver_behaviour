@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import math
 from pathlib import Path
 from typing import Sequence
 
@@ -67,6 +68,122 @@ def load_hybrid_thresholds(config_path: Path | str) -> dict:
         "raw": raw,
     }
     return merged
+
+
+def _percentile(values: Sequence[float], q: float) -> float:
+    assert 0.0 <= q <= 100.0 and len(values) > 0
+    s = sorted(float(v) for v in values)
+    pos = (len(s) - 1) * (q / 100.0)
+    lo = int(math.floor(pos))
+    hi = int(math.ceil(pos))
+    if lo == hi:
+        return s[lo]
+    return s[lo] + (s[hi] - s[lo]) * (pos - lo)
+
+
+def calibrate_baseline_with_quality_check(
+    ear_series: Sequence[float],
+    blink_series: Sequence[float],
+    pitch_series: Sequence[float],
+    fps: float,
+    cal_cfg: dict | None = None,
+) -> dict:
+    """Calibrate EAR/blink/pitch over a 5s window; reject & retry if no face or EAR too low."""
+    assert fps > 0.0, f"fps must be positive, got {fps}"
+    n = len(ear_series)
+    assert len(blink_series) == n and len(pitch_series) == n
+    cfg = cal_cfg or {}
+    win_sec = float(cfg.get("window_sec", 5.0))
+    min_valid_ratio = float(cfg.get("min_valid_face_ratio", 0.60))
+    min_ear_open = float(cfg.get("min_valid_ear_open", 0.18))
+    max_blink_open = float(cfg.get("max_valid_blink_open", 0.35))
+    ear_pct = float(cfg.get("ear_open_percentile", 80))
+    blink_pct = float(cfg.get("blink_open_percentile", 20))
+
+    win_n = max(1, int(round(fps * win_sec)))
+    step_n = max(1, int(round(fps * 1.0)))
+    attempts = 0
+    reject_reasons: list[str] = []
+
+    max_start = max(0, n - win_n)
+    starts = list(range(0, max_start + 1, step_n)) or [0]
+    for st in starts:
+        en = min(n, st + win_n)
+        attempts += 1
+        win_len = max(1, en - st)
+        ears = [float(v) for v in ear_series[st:en] if not math.isnan(float(v))]
+        blinks = [float(v) for v in blink_series[st:en] if not math.isnan(float(v))]
+        pitches = [float(v) for v in pitch_series[st:en] if not math.isnan(float(v))]
+
+        face_ratio = len(ears) / win_len
+        if face_ratio < min_valid_ratio or len(ears) < 10:
+            reject_reasons.append(f"t={st / fps:.1f}s:low_face_ratio({face_ratio:.2f})")
+            continue
+        ear_open = _percentile(ears, ear_pct)
+        blink_open = _percentile(blinks, blink_pct) if blinks else 0.10
+        pitch_base = _percentile(pitches, 50.0) if pitches else 0.40
+
+        if ear_open < min_ear_open:
+            reject_reasons.append(f"t={st / fps:.1f}s:low_ear({ear_open:.3f})")
+            continue
+        if blink_open > max_blink_open:
+            reject_reasons.append(f"t={st / fps:.1f}s:high_blink({blink_open:.3f})")
+            continue
+
+        return {
+            "ear_open": round(ear_open, 4),
+            "blink_open": round(blink_open, 4),
+            "pitch_base": round(pitch_base, 4),
+            "accepted": True,
+            "window_start_sec": round(st / fps, 2),
+            "attempts": attempts,
+            "reject_reasons": reject_reasons,
+        }
+
+    return {
+        "ear_open": float(cfg.get("fallback_ear_open", 0.28)),
+        "blink_open": float(cfg.get("fallback_blink_open", 0.10)),
+        "pitch_base": float(cfg.get("fallback_pitch_base", 0.40)),
+        "accepted": False,
+        "window_start_sec": None,
+        "attempts": attempts,
+        "reject_reasons": reject_reasons,
+    }
+
+
+def _box_center_and_size(box: Sequence[float]) -> tuple[float, float, float, float]:
+    x1, y1, x2, y2 = float(box[0]), float(box[1]), float(box[2]), float(box[3])
+    assert x2 >= x1 and y2 >= y1, f"Invalid bbox: {box[:4]}"
+    return 0.5 * (x1 + x2), 0.5 * (y1 + y2), max(1.0, x2 - x1), max(1.0, y2 - y1)
+
+
+def is_phone_near_driver(
+    phone_box: Sequence[float] | None,
+    face_box: Sequence[float] | None,
+    hand_boxes: Sequence[Sequence[float]] | None = None,
+    max_face_distance_ratio: float = 2.2,
+    allow_without_face: bool = False,
+) -> bool:
+    """Reject dashboard-mounted phones by requiring proximity to face or hands."""
+    if phone_box is None:
+        return False
+    assert max_face_distance_ratio > 0.0
+    px, py, pw, ph = _box_center_and_size(phone_box)
+
+    if hand_boxes:
+        for hb in hand_boxes:
+            hx, hy, hw, hh = _box_center_and_size(hb)
+            dist = math.hypot(px - hx, py - hy)
+            if dist <= 1.2 * max(hw, hh, pw, ph):
+                return True
+
+    if face_box is None:
+        return bool(allow_without_face)
+
+    fx, fy, fw, fh = _box_center_and_size(face_box)
+    face_scale = max(fw, fh)
+    dist = math.hypot(px - fx, py - fy)
+    return dist <= max_face_distance_ratio * face_scale
 
 
 def decide_hybrid_frame(

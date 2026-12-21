@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import unittest
 
-from dbm.hybrid import BranchConfig, decide_hybrid_frame, summarize_event_contributions
+from dbm.hybrid import (
+    BranchConfig,
+    calibrate_baseline_with_quality_check,
+    decide_hybrid_frame,
+    is_phone_near_driver,
+    summarize_event_contributions,
+)
 
 
 class TestHybridBranches(unittest.TestCase):
@@ -49,6 +55,28 @@ class TestHybridBranches(unittest.TestCase):
         self.assertAlmostEqual(ev[0]["mean_rules_contrib"], 0.83)
         self.assertEqual(ev[1]["label"], "phone")
         self.assertAlmostEqual(ev[1]["mean_yolo_contrib"], 0.9)
+
+    def test_calibration_rejects_bad_first_5s_and_retries(self) -> None:
+        fps = 10.0
+        # First 5s: eyes closed (EAR=0.10); next 5s: eyes open (EAR=0.30)
+        ears = [0.10] * 50 + [0.30] * 50
+        blinks = [0.70] * 50 + [0.08] * 50
+        pitches = [0.40] * 100
+        res = calibrate_baseline_with_quality_check(ears, blinks, pitches, fps=fps)
+        self.assertTrue(res["accepted"])
+        self.assertGreater(res["window_start_sec"], 0.0)
+        self.assertGreater(res["attempts"], 1)
+        self.assertGreaterEqual(res["ear_open"], 0.25)
+
+    def test_mounted_phone_filter_rejects_distant_phone(self) -> None:
+        face = (100, 100, 200, 200)  # center (150, 150), size 100
+        near_ear_phone = (190, 120, 240, 200, 0.8)  # right next to face
+        dash_mount_phone = (500, 400, 560, 480, 0.9)  # far away on dashboard
+        self.assertTrue(is_phone_near_driver(near_ear_phone, face))
+        self.assertFalse(is_phone_near_driver(dash_mount_phone, face))
+        # Hand near phone overrides distance
+        hand_near_dash = (490, 390, 570, 490)
+        self.assertTrue(is_phone_near_driver(dash_mount_phone, face, hand_boxes=[hand_near_dash]))
 
 
 if __name__ == "__main__":
