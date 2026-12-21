@@ -13,7 +13,7 @@ Nhánh phát triển **`feat/3-class-hybrid`** (tác giả: `@trandatt05`) cho �
 | **Chia tập** | Dễ lệch phân bố người | **Subject-independent stratified 70 / 15 / 15** (`seed=42`, không rò rỉ danh tính) |
 | **Data Augmentation** | Không có | Thêm `aug_scale`, `aug_shift`, `aug_noise` (chỉ áp dụng khi train) |
 | **Kiểm chứng độc lập** | Chưa kiểm cross-source | Bổ sung **Per-Source F1**, **LOSO (Leave-One-Source-Out)** và **đo định lượng theo timestamp** |
-| **Inference thực tế** | Thuần LSTM từ mặt (sập khi lệch góc camera / nghe áp tai) | **Hybrid 3 nhánh**: `Landmark-LSTM` + `YOLOv8n` + hiệu chuẩn online 5s (`EAR` / `eyeBlink` 3D / `pitch`) |
+| **Inference thực tế** | Thuần LSTM từ mặt (sập khi lệch góc camera / nghe áp tai) | **Hybrid 3 nhánh**: `Landmark-LSTM` + `YOLOv8n` + hiệu chuẩn online 5s (`EAR` / `eyeBlink` blendshape / `pitch`) |
 
 ---
 
@@ -94,7 +94,7 @@ Kiểm tra `timestamps_ms` thật cho thấy FPS giữa 7 nguồn lệch tới 4
 
 Pipeline kết hợp 3 nhánh để triệt tiêu *domain shift* góc camera và điểm mù nghe điện thoại áp tai:
 
-1. **Nhánh Deep Learning (`Landmark-LSTM` 3 lớp):** Dự đoán xác suất chuỗi landmark 3D khuôn mặt (`models/landmark_3lop_v1_bigdata/best.pt` + `stats.json`).
+1. **Nhánh Deep Learning (`Landmark-LSTM` 3 lớp):** Dự đoán xác suất chuỗi tọa độ landmark 2D `(x, y)` khuôn mặt (`models/landmark_3lop_v1_bigdata/best.pt` + `stats.json`). Lưu ý: đầu vào chỉ sử dụng tọa độ 2D `(x, y)`, không dùng tọa độ 3D.
 2. **Nhánh hình học & hiệu chuẩn Online 5s (`MediaPipe FaceLandmarker`):** Tự hiệu chuẩn ngưỡng mở mắt (`EAR_open`, `eyeBlink_open`, `pitch_open`) trong 5 giây đầu của từng tài xế để khử độ lệch tĩnh theo góc camera + cờ `NO FACE DETECTED`.
    - **Luật `SLEEPY`:** Nhắm mắt liên tục `>= 1.5s`, hoặc nhắm mắt `>= 1.0s` kết hợp cúi đầu `>= 0.6s`; reset tức thì khi mở mắt `>= 0.20s`.
 3. **Nhánh Object Detection (`YOLOv8n` — COCO class 67 `cell phone`):** Phát hiện điện thoại trực tiếp ở cả góc nghe áp tai.

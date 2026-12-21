@@ -1,0 +1,18 @@
+# Aspect ratio (W / H) per dataset source for correcting lm_sel (x/W, y/H) distortion.
+# Set to null when the original video resolution has not been verified from raw files;
+# make_npz_v2.py will emit a clear warning and skip aspect correction for null entries.
+
+aspect_ratios:
+  3MDAD: null              # Chưa xác minh W/H từ video gốc
+  DSM: null                # Chưa xác minh W/H từ video gốc
+  VP: null                 # Chưa xác minh W/H từ video gốc
+  DriverMVT: null          # Chưa xác minh W/H từ video gốc
+  preprocessed_dataset: null  # Chưa xác minh W/H từ video gốc (nhiều nguồn trộn)
+  YawDD: 1.3333333333      # 640x480 (4:3)
+  NTHU_DDD: 1.3333333333   # 640x480 (4:3)
+  NITYMED: 1.7777777778    # 1280x720 (16:9, vd. P1042751_720.mp4)
+
+# Landmark IDs in configs/features.yaml -> selected_landmarks
+inter_ocular_landmarks:
+  right_eye: 33
+  left_eye: 263

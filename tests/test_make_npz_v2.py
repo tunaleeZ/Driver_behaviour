@@ -10,7 +10,9 @@ import numpy as np
 from scripts.make_npz_v2 import (
     compute_delta,
     convert_npz_file,
+    correct_aspect_ratio_and_renormalize,
     infer_effective_fps,
+    load_aspect_ratios,
     resample_sequence_to_fps,
 )
 
@@ -61,3 +63,19 @@ def test_convert_npz_file_roundtrip() -> None:
 def test_compute_delta() -> None:
     d = compute_delta(np.array([1.0, 3.0, 6.0], dtype=np.float32))
     assert np.allclose(d, [0.0, 2.0, 3.0])
+
+
+def test_aspect_ratio_correction_and_inter_ocular_renorm() -> None:
+    lm = np.zeros((5, 35, 2), dtype=np.float32)
+    lm[:, 0, :] = [0.4, 0.5]  # landmark 33 (right eye)
+    lm[:, 9, :] = [0.6, 0.5]  # landmark 263 (left eye)
+    lm[:, 30, :] = [0.5, 0.7]  # landmark 1 (nose)
+    # 16:9 aspect ratio -> y *= 9/16
+    fixed = correct_aspect_ratio_and_renormalize(lm, aspect_ratio=16.0 / 9.0, source_name="NITYMED")
+    iod = np.linalg.norm(fixed[:, 9, :] - fixed[:, 0, :], axis=1)
+    assert np.allclose(iod, 1.0, atol=1e-4)
+    # Unknown aspect ratio leaves lm unchanged
+    unchanged = correct_aspect_ratio_and_renormalize(lm, aspect_ratio=None, source_name="DSM")
+    assert np.allclose(unchanged, lm)
+    ratios = load_aspect_ratios(Path("configs/aspect_ratios.yaml"))
+    assert ratios["DSM"] is None and abs(ratios["NITYMED"] - 16.0 / 9.0) < 1e-4
