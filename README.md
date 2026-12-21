@@ -263,3 +263,20 @@ Hoặc chạy `notebooks/colab_3class_7sources.ipynb` trên Colab.
 - **Aspect ratio:** `configs/aspect_ratios.yaml`; nguồn nào còn `null` thì **không** được hiệu chỉnh (W/H thật của 3MDAD, DSM, VP, DriverMVT chưa được xác minh).
 - **Trọng số mẫu:** `train.py` dùng `GeoSequenceDataset.sample_weights` (valid_ratio, tuỳ chọn 1/n(source,class)) qua `WeightedRandomSampler`; tắt bằng `use_sample_weights: false` trong config model.
 - **Số liệu cũ** (Test Seg F1 91.56% ...) được đo **trước** khi loại `P1042751_720.mp4` khỏi train và trước khi sửa resample/caps; phải train lại để có số liệu mới.
+
+### Thí nghiệm bổ sung (nhiều seed, CV theo người, chống overfit, F1 theo nguồn)
+
+```bash
+export PYTHONPATH=src
+python scripts/run_experiments_3class.py seeds --data-root <DATA>   # 5 seed, mean±std val/test + F1 theo nguồn
+python scripts/run_experiments_3class.py cv    --data-root <DATA>   # 5-fold theo subject
+python scripts/run_experiments_3class.py reg   --data-root <DATA>   # early stopping val loss + dropout/weight decay
+python scripts/run_experiments_3class.py seeds --data-root <DATA> --variant <tên chọn ở reg>
+```
+
+- Báo cáo ghi vào `<DATA>/experiments/*.json` (đổi bằng `--out-dir`); `reg` ghi thêm bảng `reg.md` và **không** chấm test.
+- `cv` tách ~1/8 số người trong 4 phần train làm val để chọn epoch, nên phần giữ lại không bị nhìn trước. Chỉ để báo cáo, không để chọn cấu hình.
+- `early_stopping_metric: val_macro_f1 | val_loss` trong config model quyết định cả lúc dừng lẫn epoch được lưu vào `best.pt`.
+- F1 theo nguồn chỉ tính lớp có mặt; với nguồn chỉ có 1 lớp, F1 thực chất chỉ phản ánh recall.
+- `segments_without_window` trong báo cáo: số segment bị loại vì không có window hợp lệ, theo lớp. F1 không tính các segment này.
+- Hybrid: luật "tay gần tai/má liên tục" nằm ở `hand_near_ear` trong `configs/hybrid_thresholds.yaml` (giá trị đặt theo hình học, chưa tinh chỉnh trên video nào).
