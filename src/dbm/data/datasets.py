@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +16,42 @@ from dbm.data.stats import normalize_features
 from dbm.data.transforms import resize_frame
 from dbm.data.windows import Window, make_windows
 from dbm.labels import label_to_index
+
+logger = logging.getLogger(__name__)
+
+
+def infer_source_name(row: dict) -> str:
+    """Extract canonical source name from a metadata row."""
+    for key in ("source", "source_dataset", "dataset", "source_zip"):
+        val = row.get(key)
+        if val is not None and str(val).strip() and str(val).lower() != "nan":
+            return str(val).strip()
+    sid = str(row.get("segment_id", ""))
+    if sid.startswith("SEG90"):
+        return "3MDAD"
+    if sid.startswith("SEG80"):
+        return "DSM"
+    if sid.startswith("SEG70"):
+        return "VP"
+    if sid.startswith("SEG92") or sid.startswith("SEG93"):
+        return "YawDD_NTHU"
+    return "unknown"
+
+
+def log_dropped_short_clips(dropped_counts: Counter, split: str, policy: str) -> None:
+    """Log dropped short clips grouped by (source, label)."""
+    assert isinstance(dropped_counts, Counter)
+    if not dropped_counts:
+        return
+    total = sum(dropped_counts.values())
+    parts = [f"({src}, {lbl})={cnt}" for (src, lbl), cnt in sorted(dropped_counts.items())]
+    logger.info(
+        "[%s] Dropped %d short clips (policy=%s): %s",
+        split,
+        total,
+        policy,
+        ", ".join(parts),
+    )
 
 
 FEATURE_COLUMNS = {"ear": (0,), "mar": (1,), "yaw": (4,), "pitch": (5,), "roll": (6,), "d_yaw": (7,), "d_pitch": (8,)}
@@ -94,7 +132,7 @@ class GeoSequenceDataset(Dataset):
 
     def __init__(self, metadata: pd.DataFrame, splits: pd.DataFrame, feature_root: str | Path,
                  split: str, feature_config: dict, window_size: int = 30, stride: int = 15,
-                 short_segment_policy: str = "pad", stats: dict | None = None):
+                 short_segment_policy: str = "drop", stats: dict | None = None):
         self.feature_root = Path(feature_root)
         self.stats = stats
         self.is_train = (split == "train")
@@ -106,6 +144,7 @@ class GeoSequenceDataset(Dataset):
         rows = rows[rows["quality"].astype(str).str.lower() != "bad"]
         rows = rows[rows["subject_id"].astype(str).map(subject_splits) == split]
         self.windows: list[Window] = []
+        self.dropped_short_by_source_label: Counter = Counter()
         for row in rows.to_dict("records"):
             path = self.feature_root / f"{row['segment_id']}.npz"
             if not path.is_file():
@@ -115,14 +154,19 @@ class GeoSequenceDataset(Dataset):
             values = compose_features(data, feature_config)
             if stats is not None:
                 values = normalize_features(values, stats)
-            windows = make_windows(values, str(row["segment_id"]), label_to_index(str(row["label"])),
+            src_name = infer_source_name(row)
+            lbl_name = str(row["label"])
+            windows = make_windows(values, str(row["segment_id"]), label_to_index(lbl_name),
                                    window_size, stride, short_segment_policy)
+            if not windows and len(values) < window_size:
+                self.dropped_short_by_source_label[(src_name, lbl_name)] += 1
             if "valid" in data:
                 valid = np.asarray(data["valid"], dtype=bool)
                 min_valid_ratio = float(feature_config.get("min_valid_ratio", 0.8))
                 windows = [window for window in windows
                            if valid[window.start:min(window.start + window_size, len(valid))].mean() >= min_valid_ratio]
             self.windows.extend(windows)
+        log_dropped_short_clips(self.dropped_short_by_source_label, split, short_segment_policy)
 
     def __len__(self) -> int:
         return len(self.windows)
