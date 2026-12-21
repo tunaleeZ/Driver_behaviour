@@ -270,6 +270,13 @@ while True:
     # Cúi đầu liên tục
     head_down_sec = head_down_sec + dt if (fbox is not None and pit_v > PITCH_DOWN_THRESH) else max(0.0, head_down_sec - 2.0 * dt)
 
+    # Tính tỉ lệ valid trong cửa sổ 2s gần nhất; nếu < 0.5 chuyển cho nhánh YOLO thay vì LSTM
+    win_len = max(1, int(round(fps * 2.0)))
+    w_start = max(0, f_idx - win_len + 1)
+    win_slice = face_boxes[w_start : min(f_idx + 1, idx)]
+    win_valid_ratio = (sum(1 for b in win_slice if b is not None) / len(win_slice)) if win_slice else 0.0
+    low_valid_window = win_valid_ratio < float(ROUTE_CFG["min_window_valid_ratio"])
+
     # Giữ mượt YOLO phone + lọc điện thoại đặt trên giá (phải gần mặt hoặc tay)
     valid_phone_box = (
         pbox
@@ -277,7 +284,7 @@ while True:
             pbox,
             fbox,
             max_face_distance_ratio=float(YOLO_CFG["max_face_distance_ratio"]),
-            allow_without_face=False,
+            allow_without_face=low_valid_window,
         )
         else None
     )
@@ -290,7 +297,7 @@ while True:
         phone_seen_sec = max(0.0, phone_seen_sec - 2.0 * dt)
         phone_hold_sec = max(0.0, phone_hold_sec - dt)
 
-    lstm_probs = get_lstm_probs(t) if BRANCH_CFG.enable_lstm else [0.0, 0.0, 0.0]
+    lstm_probs = get_lstm_probs(t) if (BRANCH_CFG.enable_lstm and not low_valid_window) else [0.0, 0.0, 0.0]
     decision = decide_hybrid_frame(
         has_face=(fbox is not None),
         closed_sec=closed_sec,
@@ -300,6 +307,7 @@ while True:
         lstm_probs=lstm_probs,
         branches=BRANCH_CFG,
         thresholds=HYBRID_CFG,
+        window_valid_ratio=win_valid_ratio,
     )
     pred_cls, pred_conf = decision.pred_cls, decision.pred_conf
     frame_logs.append({"t": round(t, 3), **decision.to_dict()})

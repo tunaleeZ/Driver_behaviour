@@ -78,6 +78,22 @@ class TestHybridBranches(unittest.TestCase):
         hand_near_dash = (490, 390, 570, 490)
         self.assertTrue(is_phone_near_driver(dash_mount_phone, face, hand_boxes=[hand_near_dash]))
 
+    def test_low_valid_window_routes_to_yolo_instead_of_lstm(self) -> None:
+        d = decide_hybrid_frame(
+            has_face=False,
+            closed_sec=0.0,
+            head_down_sec=2.0,
+            phone_hold_sec=1.0,
+            last_yolo_conf=0.85,
+            lstm_probs=[0.01, 0.98, 0.01],  # noisy LSTM on occluded face
+            branches=BranchConfig(enable_lstm=True, enable_rules=True, enable_yolo=True),
+            window_valid_ratio=0.30,
+        )
+        self.assertTrue(d.routed_to_yolo_low_valid)
+        self.assertEqual(d.pred_cls, "phone")
+        self.assertEqual(d.lstm_contrib, 0.0)
+        self.assertGreater(d.yolo_contrib, 0.6)
+
 
 if __name__ == "__main__":
     unittest.main()

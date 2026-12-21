@@ -33,6 +33,7 @@ class HybridDecision:
     yolo_contrib: float
     active_branches: tuple[str, ...]
     trigger_reason: str
+    routed_to_yolo_low_valid: bool = False
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -196,15 +197,21 @@ def decide_hybrid_frame(
     lstm_probs: Sequence[float],
     branches: BranchConfig = BranchConfig(),
     thresholds: dict | None = None,
+    window_valid_ratio: float = 1.0,
 ) -> HybridDecision:
     """Fuse LSTM, eye/head rules, and YOLO branches with explicit per-branch contributions."""
     assert len(lstm_probs) == 3, f"Expected 3-class lstm_probs, got {len(lstm_probs)}"
+    assert 0.0 <= window_valid_ratio <= 1.0, f"Invalid window_valid_ratio: {window_valid_ratio}"
     cfg = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
     cls_thresh = cfg["class_thresholds"]
+    min_win_valid = float(cfg.get("raw", {}).get("lstm_routing", {}).get("min_window_valid_ratio", 0.50))
 
-    p_lstm_n = float(lstm_probs[0]) if branches.enable_lstm else 0.0
-    p_lstm_s = float(lstm_probs[1]) if branches.enable_lstm else 0.0
-    p_lstm_p = float(lstm_probs[2]) if branches.enable_lstm else 0.0
+    low_valid_route_yolo = window_valid_ratio < min_win_valid
+    use_lstm = branches.enable_lstm and (not low_valid_route_yolo)
+
+    p_lstm_n = float(lstm_probs[0]) if use_lstm else 0.0
+    p_lstm_s = float(lstm_probs[1]) if use_lstm else 0.0
+    p_lstm_p = float(lstm_probs[2]) if use_lstm else 0.0
 
     # 1. Sleepy score (eye/head rules + LSTM boost, or pure LSTM when rules disabled)
     rules_sleepy = 0.0
@@ -222,7 +229,7 @@ def decide_hybrid_frame(
         else:
             rules_sleepy = min(0.45, (closed_sec / max(float(cfg["sleepy_closed_sec"]), 1e-6)) * 0.45)
         conf_sleepy = min(0.99, rules_sleepy + lstm_sleepy)
-    elif branches.enable_lstm:
+    elif use_lstm:
         lstm_sleepy = p_lstm_s
         conf_sleepy = p_lstm_s
         sleepy_reason = "lstm_only:sleepy"
@@ -236,8 +243,8 @@ def decide_hybrid_frame(
     if branches.enable_yolo and phone_hold_sec > 0.0:
         yolo_phone = min(0.98, 0.65 + 0.30 * float(last_yolo_conf) + 0.10 * (phone_hold_sec / 2.0))
         conf_phone = yolo_phone
-        phone_reason = "yolo:cell_phone"
-    elif branches.enable_lstm and p_lstm_p >= float(cfg["phone_lstm_prob"]) and (
+        phone_reason = "low_valid_routed_to_yolo:cell_phone" if low_valid_route_yolo else "yolo:cell_phone"
+    elif use_lstm and p_lstm_p >= float(cfg["phone_lstm_prob"]) and (
         (not branches.enable_rules) or head_down_sec >= float(cfg["phone_lstm_head_down_sec"])
     ):
         lstm_phone = p_lstm_p
@@ -247,6 +254,21 @@ def decide_hybrid_frame(
         conf_phone = 0.0
 
     conf_normal = max(0.05, 1.0 - max(conf_sleepy, conf_phone))
+
+    if low_valid_route_yolo and branches.enable_yolo and conf_phone >= float(cls_thresh["phone"]):
+        return HybridDecision(
+            pred_cls="phone",
+            pred_conf=round(conf_phone, 4),
+            conf_normal=round(conf_normal, 4),
+            conf_sleepy=0.0,
+            conf_phone=round(conf_phone, 4),
+            lstm_contrib=0.0,
+            rules_contrib=0.0,
+            yolo_contrib=round(yolo_phone, 4),
+            active_branches=("yolo",),
+            trigger_reason="low_valid_routed_to_yolo:cell_phone",
+            routed_to_yolo_low_valid=True,
+        )
 
     if not has_face:
         return HybridDecision(
@@ -260,6 +282,7 @@ def decide_hybrid_frame(
             yolo_contrib=round(yolo_phone, 4),
             active_branches=("yolo",) if yolo_phone > 0 else (),
             trigger_reason="no_face",
+            routed_to_yolo_low_valid=low_valid_route_yolo,
         )
 
     scores = {"normal": conf_normal, "sleepy": conf_sleepy, "phone": conf_phone}
@@ -293,6 +316,7 @@ def decide_hybrid_frame(
         yolo_contrib=round(yolo_c, 4),
         active_branches=active,
         trigger_reason=reason,
+        routed_to_yolo_low_valid=low_valid_route_yolo,
     )
 
 
