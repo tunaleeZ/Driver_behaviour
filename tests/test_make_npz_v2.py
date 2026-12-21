@@ -1,0 +1,63 @@
+"""Unit tests for scripts/make_npz_v2.py."""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+from scripts.make_npz_v2 import (
+    compute_delta,
+    convert_npz_file,
+    infer_effective_fps,
+    resample_sequence_to_fps,
+)
+
+
+def test_resample_60fps_to_15fps_and_deltas() -> None:
+    # 60 FPS for 1.0 second -> 61 frames -> resampled to 15 FPS -> 16 frames
+    ts = np.round(np.arange(61) * (1000.0 / 60.0)).astype(np.int64)
+    geo = np.zeros((61, 7), dtype=np.float32)
+    geo[:, 4] = np.linspace(0.0, 15.0, 61, dtype=np.float32)
+    geo[:, 5] = np.linspace(0.0, -30.0, 61, dtype=np.float32)
+    lm = np.ones((61, 35, 2), dtype=np.float32) * 0.5
+    valid = np.ones(61, dtype=bool)
+    valid[0:4] = False
+
+    assert abs(infer_effective_fps(ts) - 60.0) < 2.0
+    out = resample_sequence_to_fps(ts, geo, lm, valid, target_fps=15.0)
+    assert float(out["fps"]) == 15.0
+    assert out["geo"].shape == (16, 7)
+    assert out["lm_sel"].shape == (16, 35, 2)
+    assert out["valid"][0] is np.False_ or not bool(out["valid"][0])
+    assert bool(out["valid"][-1])
+    assert np.allclose(out["d_yaw"][1:], 1.0, atol=0.05)
+    assert np.allclose(out["d_pitch"][1:], -2.0, atol=0.1)
+
+
+def test_convert_npz_file_roundtrip() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "seg.npz"
+        dst = Path(tmp) / "out" / "seg.npz"
+        ts = np.arange(0, 25, dtype=np.int64) * 40  # 25 FPS
+        np.savez_compressed(
+            src,
+            timestamps_ms=ts,
+            valid=np.ones(25, dtype=bool),
+            fps=np.float32(30.0),  # buggy legacy value
+            geo=np.zeros((25, 7), dtype=np.float32),
+            lm_sel=np.zeros((25, 35, 2), dtype=np.float32),
+        )
+        convert_npz_file(src, dst, target_fps=15.0)
+        assert dst.is_file()
+        with np.load(dst) as loaded:
+            assert float(loaded["fps"]) == 15.0
+            assert "d_yaw" in loaded and "d_pitch" in loaded
+            assert loaded["geo"].shape[1] == 7
+            assert loaded["lm_sel"].shape[1:] == (35, 2)
+
+
+def test_compute_delta() -> None:
+    d = compute_delta(np.array([1.0, 3.0, 6.0], dtype=np.float32))
+    assert np.allclose(d, [0.0, 2.0, 3.0])

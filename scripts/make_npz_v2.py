@@ -1,0 +1,232 @@
+"""Resample legacy landmark .npz files to a unified target FPS using timestamps_ms.
+
+Fixes the legacy mediapipe_extractor.py bug where fps was hardcoded to 30.0
+even when source videos were 15/25/30/60 FPS, without re-extracting from video.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+def compute_delta(values: np.ndarray) -> np.ndarray:
+    """Compute first-order temporal difference with zero at t=0."""
+    arr = np.asarray(values, dtype=np.float32)
+    assert arr.ndim >= 1, "values must have at least 1 dimension"
+    out = np.zeros_like(arr, dtype=np.float32)
+    if len(arr) > 1:
+        out[1:] = arr[1:] - arr[:-1]
+    return out
+
+
+def infer_effective_fps(timestamps_ms: np.ndarray) -> float:
+    """Estimate actual FPS from monotonic timestamps in milliseconds."""
+    ts = np.asarray(timestamps_ms, dtype=np.float64)
+    assert ts.ndim == 1, "timestamps_ms must be 1D"
+    if len(ts) < 2:
+        return 0.0
+    diffs = np.diff(ts)
+    pos = diffs[diffs > 0]
+    if len(pos) == 0:
+        return 0.0
+    median_dt_ms = float(np.median(pos))
+    assert median_dt_ms > 0.0
+    return 1000.0 / median_dt_ms
+
+
+def resample_sequence_to_fps(
+    timestamps_ms: np.ndarray,
+    geo: np.ndarray,
+    lm_sel: np.ndarray,
+    valid: np.ndarray,
+    target_fps: float = 15.0,
+) -> dict[str, Any]:
+    """Interpolate geo (N,7) and lm_sel (N,K,2) onto a uniform target_fps grid.
+
+    Args:
+        timestamps_ms: 1D array of frame timestamps in milliseconds (N,).
+        geo: 2D array (N, 7) [ear_l, ear_r, ear, mar, yaw, pitch, roll].
+        lm_sel: 3D array (N, 35, 2) normalized landmark (x, y) coordinates.
+        valid: 1D bool array (N,) indicating valid face detection.
+        target_fps: Target uniform sampling rate (default 15.0).
+
+    Returns:
+        Dictionary with resampled timestamps_ms, valid, fps, geo, lm_sel,
+        d_yaw, d_pitch, and source_fps.
+    """
+    ts = np.asarray(timestamps_ms, dtype=np.float64)
+    geo_arr = np.asarray(geo, dtype=np.float32)
+    lm_arr = np.asarray(lm_sel, dtype=np.float32)
+    valid_arr = np.asarray(valid, dtype=bool)
+
+    n = len(ts)
+    assert target_fps > 0.0, f"target_fps must be positive, got {target_fps}"
+    assert geo_arr.ndim == 2 and geo_arr.shape == (n, 7), f"Expected geo ({n}, 7), got {geo_arr.shape}"
+    assert lm_arr.ndim == 3 and lm_arr.shape[0] == n and lm_arr.shape[2] == 2, (
+        f"Expected lm_sel ({n}, K, 2), got {lm_arr.shape}"
+    )
+    assert valid_arr.ndim == 1 and len(valid_arr) == n, f"Expected valid ({n},), got {valid_arr.shape}"
+
+    source_fps = infer_effective_fps(ts)
+    if n == 0:
+        return {
+            "timestamps_ms": np.zeros((0,), dtype=np.int64),
+            "valid": np.zeros((0,), dtype=bool),
+            "fps": np.float32(target_fps),
+            "source_fps": np.float32(source_fps),
+            "geo": np.zeros((0, 7), dtype=np.float32),
+            "lm_sel": np.zeros((0, lm_arr.shape[1], 2), dtype=np.float32),
+            "d_yaw": np.zeros((0,), dtype=np.float32),
+            "d_pitch": np.zeros((0,), dtype=np.float32),
+        }
+
+    # Ensure strictly increasing timestamps for np.interp
+    order = np.argsort(ts, kind="mergesort")
+    ts = ts[order]
+    geo_arr = geo_arr[order]
+    lm_arr = lm_arr[order]
+    valid_arr = valid_arr[order]
+    _, unique_idx = np.unique(ts, return_index=True)
+    ts = ts[unique_idx]
+    geo_arr = geo_arr[unique_idx]
+    lm_arr = lm_arr[unique_idx]
+    valid_arr = valid_arr[unique_idx]
+
+    t_start = float(ts[0])
+    t_end = float(ts[-1])
+    step_ms = 1000.0 / float(target_fps)
+
+    if len(ts) == 1 or t_end <= t_start:
+        new_ts = np.array([t_start], dtype=np.float64)
+    else:
+        n_steps = int(np.floor((t_end - t_start) / step_ms)) + 1
+        new_ts = t_start + np.arange(n_steps, dtype=np.float64) * step_ms
+        new_ts = np.clip(new_ts, t_start, t_end)
+
+    m = len(new_ts)
+    new_geo = np.zeros((m, 7), dtype=np.float32)
+    for col in range(7):
+        new_geo[:, col] = np.interp(new_ts, ts, geo_arr[:, col]).astype(np.float32)
+
+    k_pts = lm_arr.shape[1]
+    new_lm = np.zeros((m, k_pts, 2), dtype=np.float32)
+    for k in range(k_pts):
+        new_lm[:, k, 0] = np.interp(new_ts, ts, lm_arr[:, k, 0]).astype(np.float32)
+        new_lm[:, k, 1] = np.interp(new_ts, ts, lm_arr[:, k, 1]).astype(np.float32)
+
+    # Nearest-neighbor validity aligned to resampled timestamps
+    right_idx = np.searchsorted(ts, new_ts, side="left")
+    right_idx = np.clip(right_idx, 0, len(ts) - 1)
+    left_idx = np.clip(right_idx - 1, 0, len(ts) - 1)
+    choose_right = np.abs(ts[right_idx] - new_ts) < np.abs(ts[left_idx] - new_ts)
+    nearest_idx = np.where(choose_right, right_idx, left_idx)
+    new_valid = valid_arr[nearest_idx].astype(bool)
+
+    d_yaw = compute_delta(new_geo[:, 4])
+    d_pitch = compute_delta(new_geo[:, 5])
+
+    assert new_geo.shape == (m, 7)
+    assert new_lm.shape == (m, k_pts, 2)
+    assert len(new_valid) == m and len(d_yaw) == m and len(d_pitch) == m
+
+    return {
+        "timestamps_ms": np.round(new_ts).astype(np.int64),
+        "valid": new_valid,
+        "fps": np.float32(target_fps),
+        "source_fps": np.float32(source_fps),
+        "geo": new_geo,
+        "lm_sel": new_lm,
+        "d_yaw": d_yaw,
+        "d_pitch": d_pitch,
+    }
+
+
+def convert_npz_file(
+    src_path: Path,
+    dst_path: Path,
+    target_fps: float = 15.0,
+) -> dict[str, Any]:
+    """Read one legacy .npz file, resample to target_fps, and save v2 .npz."""
+    src_path = Path(src_path)
+    dst_path = Path(dst_path)
+    assert src_path.is_file(), f"Source .npz not found: {src_path}"
+
+    with np.load(src_path) as archive:
+        required = {"timestamps_ms", "valid", "geo", "lm_sel"}
+        missing = required - set(archive.files)
+        assert not missing, f"Missing keys in {src_path}: {sorted(missing)}"
+        extra = {k: archive[k] for k in archive.files if k not in {"timestamps_ms", "valid", "fps", "geo", "lm_sel"}}
+        out = resample_sequence_to_fps(
+            timestamps_ms=archive["timestamps_ms"],
+            geo=archive["geo"],
+            lm_sel=archive["lm_sel"],
+            valid=archive["valid"],
+            target_fps=target_fps,
+        )
+
+    out.update(extra)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(dst_path, **out)
+    return out
+
+
+def convert_directory(
+    input_dir: Path,
+    output_dir: Path,
+    target_fps: float = 15.0,
+) -> int:
+    """Convert all .npz files under input_dir into output_dir."""
+    input_dir = Path(input_dir)
+    output_dir = Path(output_dir)
+    files = sorted(input_dir.glob("*.npz"))
+    for src in files:
+        convert_npz_file(src, output_dir / src.name, target_fps=target_fps)
+    return len(files)
+
+
+def _self_test() -> None:
+    """Lightweight sanity test for 30 FPS -> 15 FPS resampling."""
+    ts = np.arange(0, 31, dtype=np.int64) * 33  # ~30.3 FPS, ~1.0s
+    geo = np.zeros((len(ts), 7), dtype=np.float32)
+    geo[:, 4] = np.linspace(0.0, 10.0, len(ts), dtype=np.float32)  # yaw
+    geo[:, 5] = np.linspace(-5.0, 5.0, len(ts), dtype=np.float32)  # pitch
+    lm = np.zeros((len(ts), 35, 2), dtype=np.float32)
+    lm[:, :, 0] = np.linspace(0.2, 0.8, len(ts), dtype=np.float32)[:, None]
+    valid = np.ones(len(ts), dtype=bool)
+    valid[10] = False
+
+    res = resample_sequence_to_fps(ts, geo, lm, valid, target_fps=15.0)
+    assert float(res["fps"]) == 15.0
+    assert res["geo"].shape[1] == 7
+    assert res["lm_sel"].shape[1:] == (35, 2)
+    assert len(res["timestamps_ms"]) == len(res["valid"]) == len(res["d_yaw"])
+    assert res["d_yaw"][0] == 0.0 and np.all(res["d_yaw"][1:] > 0.0)
+    assert res["d_pitch"][0] == 0.0 and np.all(res["d_pitch"][1:] > 0.0)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Resample legacy landmark .npz files to target FPS.")
+    parser.add_argument("--input-dir", type=Path, help="Directory of legacy .npz files")
+    parser.add_argument("--output-dir", type=Path, help="Output directory for v2 .npz files")
+    parser.add_argument("--target-fps", type=float, default=15.0, help="Target uniform FPS (default: 15.0)")
+    parser.add_argument("--self-test", action="store_true", help="Run built-in unit test and exit")
+    args = parser.parse_args()
+
+    if args.self_test:
+        _self_test()
+        print("make_npz_v2 self-test passed.")
+        return
+
+    if args.input_dir is None or args.output_dir is None:
+        parser.error("--input-dir and --output-dir are required unless --self-test is set")
+
+    count = convert_directory(args.input_dir, args.output_dir, target_fps=args.target_fps)
+    print(f"Converted {count} .npz files to {args.target_fps:.1f} FPS in {args.output_dir}")
+
+
+if __name__ == "__main__":
+    main()
