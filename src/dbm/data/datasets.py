@@ -116,6 +116,17 @@ def log_window_drop_rates(
     return rates
 
 
+def log_segments_without_window(total: Counter, dropped: Counter, split: str) -> dict[str, dict[str, int]]:
+    """Print, log and return per-label counts of segments that yield no valid window (never scored)."""
+    counts = {label: {"dropped": dropped[label], "total": total[label]} for label in sorted(total)}
+    if counts:
+        msg = f"[{split}] Segments without any valid window: " + "; ".join(
+            f"{label}: {c['dropped']}/{c['total']}" for label, c in counts.items())
+        logger.info(msg)
+        print(msg)
+    return counts
+
+
 FEATURE_COLUMNS = {"ear": (0,), "mar": (1,), "yaw": (4,), "pitch": (5,), "roll": (6,), "d_yaw": (7,), "d_pitch": (8,)}
 
 
@@ -209,6 +220,8 @@ class GeoSequenceDataset(Dataset):
         self.dropped_short_by_source_label: Counter = Counter()
         self.total_windows_by_source_label: Counter = Counter()
         self.dropped_invalid_by_source_label: Counter = Counter()
+        segments_by_label: Counter = Counter()
+        segments_without_window: Counter = Counter()
         min_valid_ratio = float(feature_config.get("min_valid_ratio", 0.5))
         valid_ratio_mode = str(feature_config.get("valid_ratio_mode", "weight"))
         for row in rows.to_dict("records"):
@@ -244,6 +257,9 @@ class GeoSequenceDataset(Dataset):
                     Window(w.values, w.segment_id, w.label, w.start, w.padded, w.mask, 1.0, src_name, subj_id)
                     for w in windows
                 ]
+            segments_by_label[lbl_name] += 1
+            if not windows:
+                segments_without_window[lbl_name] += 1
             self.windows.extend(windows)
         cap_sc = feature_config.get("train_cap_per_source_class", 300)
         cap_subj = feature_config.get("train_cap_per_subject", 100)
@@ -269,6 +285,7 @@ class GeoSequenceDataset(Dataset):
             split,
             min_valid_ratio,
         )
+        self.segments_without_window = log_segments_without_window(segments_by_label, segments_without_window, split)
 
     def __len__(self) -> int:
         return len(self.windows)

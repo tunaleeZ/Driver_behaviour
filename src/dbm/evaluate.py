@@ -56,6 +56,8 @@ def evaluate(checkpoint_path: Path, root: Path | None = None, work_root: Path | 
     seg_ids, seg_prob, seg_y = aggregate_segment_probabilities(ids, probabilities, ys)
     result["segment"] = classification_metrics(seg_y, seg_prob.argmax(1), num_classes())
     result["segment_ids"] = seg_ids
+    if not cnn_model:
+        result["segments_without_window"] = dataset.segments_without_window
     result["synthetic"] = bool(cfg.get("synthetic", False))
     (run_dir / f"{split_name}_results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result

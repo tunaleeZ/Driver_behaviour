@@ -52,3 +52,20 @@ def test_filter_windows_by_valid_ratio_threshold_and_channel() -> None:
     assert abs(kept[0].valid_ratio - 0.6) < 1e-5
     assert kept[0].values.shape == (30, 5)
     assert np.allclose(kept[0].values[:, -1], 0.6)
+
+
+def test_dataset_reports_segments_without_any_valid_window(tmp_path) -> None:
+    import pandas as pd
+
+    from dbm.data.datasets import GeoSequenceDataset
+
+    # (segment, label, frames, valid): short clip and mostly-faceless clip never reach evaluation.
+    segments = [("A", "normal", 60, True), ("B", "phone", 60, False), ("C", "phone", 10, True), ("D", "phone", 60, True)]
+    for sid, _, n, ok in segments:
+        np.savez(tmp_path / f"{sid}.npz", geo=np.ones((n, 7), np.float32), lm_sel=np.ones((n, 35, 2), np.float32),
+                 valid=np.full(n, ok))
+    meta = pd.DataFrame([{"segment_id": s, "subject_id": f"P{s}", "label": lbl, "quality": "good"} for s, lbl, _, _ in segments])
+    splits = meta[["subject_id"]].assign(split="val")
+    ds = GeoSequenceDataset(meta, splits, tmp_path, "val", {"groups": ["ear"]})
+    assert ds.segments_without_window == {"normal": {"dropped": 0, "total": 1}, "phone": {"dropped": 2, "total": 3}}
+    assert {w.segment_id for w in ds.windows} == {"A", "D"}
