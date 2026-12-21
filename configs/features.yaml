@@ -123,6 +123,8 @@ feature_configs:
 window_size: 30
 stride: 15
 short_segment_policy: drop
+min_valid_ratio: 0.5
+valid_ratio_mode: weight  # options: weight, channel, none
 frame_extraction:
   target_fps: 10
   store_size:

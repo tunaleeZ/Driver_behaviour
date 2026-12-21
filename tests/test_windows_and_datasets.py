@@ -35,3 +35,20 @@ def test_make_windows_trailing_window_included() -> None:
     assert window_starts(40, 30, 15, "drop") == [0, 10]
     valid = np.ones(40, dtype=bool)
     assert count_valid_windows(valid, 30, 15, min_valid_ratio=0.5, short_segment_policy="drop") == len(wins)
+
+
+def test_filter_windows_by_valid_ratio_threshold_and_channel() -> None:
+    from dbm.data.datasets import filter_windows_by_valid_ratio
+
+    vals = np.ones((45, 4), dtype=np.float32)
+    wins = make_windows(vals, "SEG2", label=2, window_size=30, stride=15, short_segment_policy="drop")
+    assert len(wins) == 2  # starts 0 and 15
+    valid = np.zeros(45, dtype=bool)
+    valid[:18] = True  # window 0: 18/30 = 0.60 (>=0.5); window 1 (15..45): 3/30 = 0.10 (<0.5)
+    kept, dropped = filter_windows_by_valid_ratio(
+        wins, valid, window_size=30, min_valid_ratio=0.5, valid_ratio_mode="channel", source="3MDAD"
+    )
+    assert len(kept) == 1 and dropped == 1
+    assert abs(kept[0].valid_ratio - 0.6) < 1e-5
+    assert kept[0].values.shape == (30, 5)
+    assert np.allclose(kept[0].values[:, -1], 0.6)

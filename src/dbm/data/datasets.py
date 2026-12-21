@@ -54,6 +54,70 @@ def log_dropped_short_clips(dropped_counts: Counter, split: str, policy: str) ->
     )
 
 
+def filter_windows_by_valid_ratio(
+    windows: list[Window],
+    valid: np.ndarray,
+    window_size: int,
+    min_valid_ratio: float = 0.5,
+    valid_ratio_mode: str = "weight",
+    source: str = "unknown",
+    subject_id: str = "",
+) -> tuple[list[Window], int]:
+    """Keep windows with valid_ratio >= min_valid_ratio; optionally append valid_ratio channel."""
+    assert 0.0 <= min_valid_ratio <= 1.0, f"Invalid min_valid_ratio: {min_valid_ratio}"
+    assert valid_ratio_mode in {"weight", "channel", "none"}, f"Unknown valid_ratio_mode: {valid_ratio_mode}"
+    valid_arr = np.asarray(valid, dtype=bool)
+    kept: list[Window] = []
+    dropped = 0
+    for w in windows:
+        sl = valid_arr[w.start : min(w.start + window_size, len(valid_arr))]
+        ratio = float(sl.mean()) if len(sl) > 0 else 0.0
+        if ratio < min_valid_ratio:
+            dropped += 1
+            continue
+        vals = w.values
+        if valid_ratio_mode == "channel":
+            ratio_col = np.full((vals.shape[0], 1), ratio, dtype=vals.dtype)
+            vals = np.concatenate([vals, ratio_col], axis=1)
+        kept.append(
+            Window(
+                values=vals,
+                segment_id=w.segment_id,
+                label=w.label,
+                start=w.start,
+                padded=w.padded,
+                mask=w.mask,
+                valid_ratio=ratio,
+                source=source,
+                subject_id=subject_id,
+            )
+        )
+    assert len(kept) + dropped == len(windows)
+    return kept, dropped
+
+
+def log_window_drop_rates(
+    total_by_group: Counter,
+    dropped_by_group: Counter,
+    split: str,
+    min_valid_ratio: float,
+) -> dict[tuple[str, str], float]:
+    """Print and log per-(source, label) window drop rate."""
+    rates: dict[tuple[str, str], float] = {}
+    lines = []
+    for key in sorted(total_by_group.keys()):
+        tot = total_by_group[key]
+        drp = dropped_by_group.get(key, 0)
+        rate = (drp / tot) if tot > 0 else 0.0
+        rates[key] = rate
+        lines.append(f"({key[0]}, {key[1]}): {drp}/{tot} ({rate * 100:.1f}%)")
+    if lines:
+        msg = f"[{split}] Window drop rate (min_valid_ratio={min_valid_ratio:.2f}): " + "; ".join(lines)
+        logger.info(msg)
+        print(msg)
+    return rates
+
+
 FEATURE_COLUMNS = {"ear": (0,), "mar": (1,), "yaw": (4,), "pitch": (5,), "roll": (6,), "d_yaw": (7,), "d_pitch": (8,)}
 
 
@@ -145,6 +209,10 @@ class GeoSequenceDataset(Dataset):
         rows = rows[rows["subject_id"].astype(str).map(subject_splits) == split]
         self.windows: list[Window] = []
         self.dropped_short_by_source_label: Counter = Counter()
+        self.total_windows_by_source_label: Counter = Counter()
+        self.dropped_invalid_by_source_label: Counter = Counter()
+        min_valid_ratio = float(feature_config.get("min_valid_ratio", 0.5))
+        valid_ratio_mode = str(feature_config.get("valid_ratio_mode", "weight"))
         for row in rows.to_dict("records"):
             path = self.feature_root / f"{row['segment_id']}.npz"
             if not path.is_file():
@@ -156,17 +224,39 @@ class GeoSequenceDataset(Dataset):
                 values = normalize_features(values, stats)
             src_name = infer_source_name(row)
             lbl_name = str(row["label"])
+            subj_id = str(row["subject_id"])
             windows = make_windows(values, str(row["segment_id"]), label_to_index(lbl_name),
                                    window_size, stride, short_segment_policy)
             if not windows and len(values) < window_size:
                 self.dropped_short_by_source_label[(src_name, lbl_name)] += 1
+            self.total_windows_by_source_label[(src_name, lbl_name)] += len(windows)
             if "valid" in data:
-                valid = np.asarray(data["valid"], dtype=bool)
-                min_valid_ratio = float(feature_config.get("min_valid_ratio", 0.8))
-                windows = [window for window in windows
-                           if valid[window.start:min(window.start + window_size, len(valid))].mean() >= min_valid_ratio]
+                windows, n_dropped = filter_windows_by_valid_ratio(
+                    windows,
+                    data["valid"],
+                    window_size=window_size,
+                    min_valid_ratio=min_valid_ratio,
+                    valid_ratio_mode=valid_ratio_mode,
+                    source=src_name,
+                    subject_id=subj_id,
+                )
+                self.dropped_invalid_by_source_label[(src_name, lbl_name)] += n_dropped
+            else:
+                windows = [
+                    Window(w.values, w.segment_id, w.label, w.start, w.padded, w.mask, 1.0, src_name, subj_id)
+                    for w in windows
+                ]
             self.windows.extend(windows)
+        self.sample_weights: list[float] = [
+            (w.valid_ratio if valid_ratio_mode == "weight" else 1.0) for w in self.windows
+        ]
         log_dropped_short_clips(self.dropped_short_by_source_label, split, short_segment_policy)
+        self.window_drop_rates = log_window_drop_rates(
+            self.total_windows_by_source_label,
+            self.dropped_invalid_by_source_label,
+            split,
+            min_valid_ratio,
+        )
 
     def __len__(self) -> int:
         return len(self.windows)
