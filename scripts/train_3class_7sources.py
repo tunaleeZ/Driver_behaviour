@@ -304,17 +304,20 @@ def eval_split(run_name, cfg_path, split_name):
     return json.loads(txt[txt.find("{"):txt.rfind("}")+1])
 
 geo_base = yaml.safe_load((REPO / "configs/models/geo_lstm.yaml").read_text(encoding="utf-8"))
+fair_common = {
+    "hidden_size": 64, "num_layers": 1, "dropout": 0.3,
+    "lr": 0.001, "weight_decay": 0.0001, "max_epochs": 50,
+    "early_stopping_patience": 12, "short_segment_policy": "drop",
+}
 runs = [
-    ("geo_3lop_bigdata", geo_base, {"lr": 0.001, "max_epochs": 50}),
-    ("landmark_3lop_v1_bigdata", lm_base, {
-        "feature_config": "landmark_lstm",
-        "hidden_size": 64, "num_layers": 1, "dropout": 0.3,
-        "lr": 0.001, "weight_decay": 0.0001, "max_epochs": 50, "early_stopping_patience": 12,
-    }),
+    ("geo_3lop_bigdata", geo_base, {**fair_common, "feature_config": "geo"}),
+    ("geo7_3lop_bigdata", lm_base, {**fair_common, "feature_config": "geo7"}),
+    ("landmark_3lop_v1_bigdata", lm_base, {**fair_common, "feature_config": "landmark_lstm"}),
     ("landmark_3lop_v6_aug_bigdata", lm_base, {
         "feature_config": "landmark_lstm_aug",
         "hidden_size": 64, "num_layers": 2, "dropout": 0.4,
         "lr": 0.0005, "weight_decay": 0.005, "max_epochs": 80, "early_stopping_patience": 15,
+        "short_segment_policy": "drop",
     }),
 ]
 
