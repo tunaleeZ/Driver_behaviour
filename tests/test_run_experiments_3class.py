@@ -12,9 +12,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 from dbm.data.splits import make_subject_folds
-from scripts.run_experiments_3class import summarize_segment_results
+from scripts.run_experiments_3class import VARIANTS, summarize_segment_results
 
 REPO = Path(__file__).resolve().parents[1]
 CLASSES = ("normal", "sleepy", "phone")
@@ -85,3 +86,16 @@ def test_cv_mode_holds_out_every_subject_once(data_root: Path) -> None:
     assert rep["held_out"]["macro_f1"]["n"] == 2 and len(rep["folds"]) == 2
     fold_meta = pd.read_csv(data_root / "experiments/cv_fold0/annotations/metadata.csv")
     assert set(fold_meta["subject_id"]) == set(meta["subject_id"])  # DSM_S94 trong fixture bị loại
+
+
+def test_reg_mode_selects_by_val_mean_without_touching_test(data_root: Path) -> None:
+    rep = _run("reg", data_root, "--seeds", "1")
+    means = {n: v["segment"]["macro_f1"]["mean"] for n, v in rep["variants"].items()}
+    assert set(means) == set(VARIANTS) and means[rep["selected_by_val_mean"]] == max(means.values())
+    assert "test" not in json.dumps(rep)
+    assert (data_root / "experiments/reg.md").read_text(encoding="utf-8").count("\n") == 2 + len(VARIANTS)
+    run = data_root / "outputs/landmark_3lop_v1_bigdata_es_loss_reg_s1"
+    hist = pd.read_csv(run / "epochs.csv")
+    best = torch.load(run / "best.pt", map_location="cpu", weights_only=False)["epoch"]
+    assert best == hist.loc[hist["val_loss"].idxmin(), "epoch"]  # best.pt = epoch có val loss thấp nhất
+    assert not list(run.glob("test_results.json"))

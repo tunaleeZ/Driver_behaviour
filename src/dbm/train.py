@@ -201,7 +201,10 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
     except (OSError, subprocess.CalledProcessError):
         commit = "unknown"
     (out / "git_commit.txt").write_text(commit + "\n", encoding="utf-8")
-    best = -1.0; stale = 0; history = []
+    monitor = str(config.get("early_stopping_metric", "val_macro_f1"))
+    if monitor not in ("val_macro_f1", "val_loss"):
+        raise ValueError(f"early_stopping_metric={monitor!r}: chỉ hỗ trợ 'val_macro_f1' hoặc 'val_loss'")
+    best = -float("inf"); stale = 0; history = []
     for epoch in range(1, int(config["max_epochs"]) + 1):
         train_loss, *_ = _run_epoch(model, train_loader, criterion, device, optimizer, scaler, amp,
                                     float(config.get("gradient_clip", 1.0)))
@@ -213,8 +216,9 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
         logger.info("epoch=%d train_loss=%.4f val_loss=%.4f val_macro_f1=%.4f", epoch, train_loss, val_loss, score)
         checkpoint_data = {"model": model.state_dict(), "config": config, "input_dim": feature_dim, "epoch": epoch}
         torch.save(checkpoint_data, out / "last.pt")
-        if score > best:
-            best = score; stale = 0
+        monitored = -val_loss if monitor == "val_loss" else score  # best.pt theo đúng chỉ số early stopping
+        if monitored > best:
+            best = monitored; stale = 0
             torch.save(checkpoint_data, out / "best.pt")
         else:
             stale += 1

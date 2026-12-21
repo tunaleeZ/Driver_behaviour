@@ -3,6 +3,8 @@
   seeds : train lại với nhiều seed trên split chuẩn, báo mean±std val/test.
   cv    : 5-fold theo subject (stratified theo lớp, DSM_S94 ở ngoài), báo mean±std trên phần giữ lại.
           Chỉ để báo cáo, KHÔNG dùng để chọn cấu hình: các fold có chứa cả người của tập test chuẩn.
+  reg   : so sánh early stopping theo val loss + dropout/weight decay, chọn theo mean VAL nhiều seed
+          (không chấm test), ghi thêm bảng reg.md. Đo cấu hình được chọn: seeds|cv --variant <tên>.
 
 Điều kiện: đã chạy prepare_7sources.py và make_npz_v2.py. Báo cáo JSON nằm ở <data-root>/experiments (hoặc --out-dir).
 """
@@ -23,6 +25,14 @@ from scripts.run_ablation_multiseed import aggregate_multiseed_metrics  # noqa: 
 
 RUN = "landmark_3lop_v1_bigdata"
 CLASSES = ("normal", "sleepy", "phone")
+VARIANTS = {  # ghi đè lên cấu hình RUN (dropout 0.3, weight_decay 1e-4, dừng theo val macro-F1)
+    "baseline": {},
+    "es_loss": {"early_stopping_metric": "val_loss"},
+    "es_loss_drop05": {"early_stopping_metric": "val_loss", "dropout": 0.5},
+    "es_loss_wd001": {"early_stopping_metric": "val_loss", "weight_decay": 0.01},
+    "es_loss_wd01": {"early_stopping_metric": "val_loss", "weight_decay": 0.1},
+    "es_loss_drop05_wd01": {"early_stopping_metric": "val_loss", "dropout": 0.5, "weight_decay": 0.1},
+}
 
 
 def summarize_segment_results(results: list[dict]) -> dict:
@@ -35,6 +45,10 @@ def summarize_segment_results(results: list[dict]) -> dict:
         "macro_f1_per_run": [round(s["macro_f1"], 4) for s in seg],
         "segments_without_window": results[0]["segments_without_window"],
     }
+
+
+def run_name(variant: str, suffix: str) -> str:
+    return f"{RUN}_{suffix}" if variant == "baseline" else f"{RUN}_{variant}_{suffix}"
 
 
 def train_run(name: str, overrides: dict, seed: int, data_root: Path, out_dir: Path,
@@ -61,10 +75,10 @@ def run_seeds(a: argparse.Namespace) -> dict:
 
     results = {"val": [], "test": []}
     for seed in a.seeds:
-        ckpt = train_run(f"{RUN}_s{seed}", {}, seed, a.data_root, a.out_dir)
+        ckpt = train_run(run_name(a.variant, f"s{seed}"), VARIANTS[a.variant], seed, a.data_root, a.out_dir)
         for split, res in results.items():
             res.append(evaluate(ckpt, root=a.data_root, split_name=split))
-    return {"run": RUN, "seeds": a.seeds, **{split: summarize_segment_results(r) for split, r in results.items()}}
+    return {"run": RUN, "variant": a.variant, "seeds": a.seeds, **{split: summarize_segment_results(r) for split, r in results.items()}}
 
 
 def run_cv(a: argparse.Namespace) -> dict:
@@ -81,16 +95,52 @@ def run_cv(a: argparse.Namespace) -> dict:
         ann.mkdir(parents=True, exist_ok=True)
         meta.to_csv(ann / "metadata.csv", index=False)
         splits.to_csv(ann / "splits.csv", index=False)
-        ckpt = train_run(f"{RUN}_cv{k}", {}, a.seeds[0], a.data_root, a.out_dir, ann.parent)
+        ckpt = train_run(run_name(a.variant, f"cv{k}"), VARIANTS[a.variant], a.seeds[0], a.data_root, a.out_dir, ann.parent)
         results.append(evaluate(ckpt, root=ann.parent, work_root=a.data_root, split_name="test"))
         folds.append({"subjects": splits.groupby("split")["subject_id"].nunique().to_dict(),
                       "segments_without_window": results[-1]["segments_without_window"]})
     summary = summarize_segment_results(results)
     del summary["segments_without_window"]  # khác nhau theo fold, đã ghi trong "folds"
-    return {"run": RUN, "seed": a.seeds[0], "n_folds": a.folds, "held_out": summary, "folds": folds}
+    return {"run": RUN, "variant": a.variant, "seed": a.seeds[0], "n_folds": a.folds, "held_out": summary, "folds": folds}
 
 
-MODES = {"seeds": run_seeds, "cv": run_cv}
+def regularization_table(variants: dict[str, dict], selected: str) -> str:
+    """Bảng Markdown so sánh các biến thể (chỉ số liệu val)."""
+    lines = ["| variant | val macro-F1 | " + " | ".join(f"F1 {c}" for c in CLASSES) + " | val loss | best epoch |",
+             "|" + "---|" * (4 + len(CLASSES))]
+    for name, v in variants.items():
+        cells = [v["segment"]["macro_f1"], *v["segment"]["per_class_f1"].values(), v["val_loss"], v["best_epoch"]]
+        label = f"**{name}** (chọn)" if name == selected else name
+        lines.append(f"| {label} | " + " | ".join(c["formatted"] for c in cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def run_reg(a: argparse.Namespace) -> dict:
+    import torch
+
+    from dbm.eval_protocol import select_best_by_val
+    from dbm.evaluate import evaluate
+
+    variants = {}
+    for name, overrides in VARIANTS.items():
+        val, best_epochs, val_losses = [], [], []
+        for seed in a.seeds:
+            ckpt = train_run(run_name(name, f"reg_s{seed}"), overrides, seed, a.data_root, a.out_dir)
+            val.append(evaluate(ckpt, root=a.data_root, split_name="val"))
+            epoch = torch.load(ckpt, map_location="cpu", weights_only=False)["epoch"]
+            best_epochs.append(epoch)
+            val_losses.append(pd.read_csv(ckpt.parent / "epochs.csv").set_index("epoch").loc[epoch, "val_loss"])
+        variants[name] = {"overrides": overrides, "segment": summarize_segment_results(val),
+                          "val_loss": aggregate_multiseed_metrics(val_losses),
+                          "best_epoch": aggregate_multiseed_metrics(best_epochs)}
+    selected, _ = select_best_by_val(variants, "segment.macro_f1.mean")
+    table = regularization_table(variants, selected)
+    (a.out_dir / "reg.md").write_text(table, encoding="utf-8")
+    print("\n" + table)
+    return {"run": RUN, "seeds": a.seeds, "selected_by_val_mean": selected, "variants": variants}
+
+
+MODES = {"seeds": run_seeds, "cv": run_cv, "reg": run_reg}
 
 
 def main() -> None:
@@ -100,6 +150,7 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=None, help="Nơi ghi báo cáo (mặc định <data-root>/experiments)")
     ap.add_argument("--seeds", type=int, nargs="+", default=[42, 1, 2, 3, 4], help="cv chỉ dùng seed đầu tiên")
     ap.add_argument("--folds", type=int, default=5)
+    ap.add_argument("--variant", choices=VARIANTS, default="baseline", help="Cấu hình cho seeds/cv (reg chạy tất cả)")
     a = ap.parse_args()
     a.out_dir = a.out_dir or a.data_root / "experiments"
 
@@ -108,7 +159,7 @@ def main() -> None:
     check_dataset(a.data_root, 15.0)
     a.out_dir.mkdir(parents=True, exist_ok=True)
     report = MODES[a.mode](a)
-    out = a.out_dir / f"{a.mode}.json"
+    out = a.out_dir / (f"{a.mode}.json" if a.variant == "baseline" else f"{a.mode}_{a.variant}.json")
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=False))
     print(f"Đã ghi {out}")
