@@ -12,6 +12,7 @@ import torch
 import cv2
 from torch.utils.data import Dataset
 
+from dbm.data.sampling import cap_train_windows, compute_source_class_weights
 from dbm.data.stats import normalize_features
 from dbm.data.transforms import resize_frame
 from dbm.data.windows import Window, make_windows
@@ -247,9 +248,23 @@ class GeoSequenceDataset(Dataset):
                     for w in windows
                 ]
             self.windows.extend(windows)
-        self.sample_weights: list[float] = [
+        cap_sc = feature_config.get("train_cap_per_source_class", 300)
+        cap_subj = feature_config.get("train_cap_per_subject", 100)
+        self.windows = cap_train_windows(
+            self.windows,
+            split=split,
+            max_per_source_class=int(cap_sc) if cap_sc is not None else None,
+            max_per_subject=int(cap_subj) if cap_subj is not None else None,
+            seed=int(feature_config.get("seed", 42)),
+        )
+        base_weights = [
             (w.valid_ratio if valid_ratio_mode == "weight" else 1.0) for w in self.windows
         ]
+        if bool(feature_config.get("use_source_class_weights", False)) and self.is_train:
+            sc_weights = compute_source_class_weights(self.windows, normalize_mean_one=True)
+            self.sample_weights = [b * s for b, s in zip(base_weights, sc_weights)]
+        else:
+            self.sample_weights = base_weights
         log_dropped_short_clips(self.dropped_short_by_source_label, split, short_segment_policy)
         self.window_drop_rates = log_window_drop_rates(
             self.total_windows_by_source_label,
