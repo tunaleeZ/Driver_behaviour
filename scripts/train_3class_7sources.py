@@ -168,6 +168,17 @@ for row in meta.to_dict("records"):
     if count_win(v) > 0:
         keep_rows.append(row)
 meta = pd.DataFrame(keep_rows)
+if "source_video" not in meta.columns:
+    meta["source_video"] = meta.get("video_name", meta["segment_id"]).astype(str)
+
+# Loại bỏ video demo/unseen (P1042751_720.mp4 / DSM_S94) khỏi tập dữ liệu train
+EXCLUDED_DEMO_VIDEOS = {"p1042751_720.mp4"}
+EXCLUDED_DEMO_SUBJECTS = {"DSM_S94"}
+_norm_vid = meta["source_video"].astype(str).map(lambda s: Path(s.replace("\\", "/")).name.lower())
+_is_demo = _norm_vid.isin(EXCLUDED_DEMO_VIDEOS) | meta["subject_id"].isin(EXCLUDED_DEMO_SUBJECTS)
+if _is_demo.any():
+    print(f"Loại {_is_demo.sum()} segments thuộc video/subject demo (P1042751_720.mp4 / DSM_S94) khỏi tập huấn luyện.")
+    meta = meta[~_is_demo].reset_index(drop=True)
 
 # 4. Cắt giới hạn các đoạn normal quá dài (chủ yếu 2 người cũ) tối đa 600 windows/người, 900 frames/đoạn
 MAX_WIN_PER_PERSON = 600
@@ -196,38 +207,65 @@ for row in meta[meta["label"] == "normal"].to_dict("records"):
 if drop_ids:
     meta = meta[~meta["segment_id"].isin(drop_ids)].reset_index(drop=True)
 
-# 5. Chia tập subject-independent phân tầng theo nhóm nhãn của từng người (70% train / 15% val / 15% test)
-subj_sig = meta.groupby("subject_id")["label"].apply(lambda s: tuple(sorted(s.unique()))).to_dict()
-sig_groups = {}
-for subj, sig in subj_sig.items():
-    sig_groups.setdefault(sig, []).append(subj)
+# 5. Chia tập subject-independent — dùng subject_video_split_map.csv làm nguồn chân lý nếu có
+SPLIT_MAP_PATH = DRIVE_DIR / "subject_video_split_map.csv"
+if SPLIT_MAP_PATH.exists():
+    sm_df = pd.read_csv(SPLIT_MAP_PATH)
+    assert {"subject_id", "source_video", "split"}.issubset(sm_df.columns), (
+        "subject_video_split_map.csv phải có cột subject_id, source_video, split"
+    )
+    subj_split = dict(zip(sm_df["subject_id"].astype(str).str.strip(), sm_df["split"].astype(str).str.strip().str.lower()))
+    print(f"Đã nạp split chuẩn từ {SPLIT_MAP_PATH} ({len(subj_split)} subjects).")
+else:
+    subj_sig = meta.groupby("subject_id")["label"].apply(lambda s: tuple(sorted(s.unique()))).to_dict()
+    sig_groups = {}
+    for subj, sig in subj_sig.items():
+        sig_groups.setdefault(sig, []).append(subj)
 
-rng = np.random.default_rng(42)
-subj_split = {}
-for sig, subjs in sorted(sig_groups.items()):
-    subjs = sorted(subjs)
-    rng.shuffle(subjs)
-    n = len(subjs)
-    if n == 1:
-        subj_split[subjs[0]] = "train"
-    elif n == 2:
-        subj_split[subjs[0]] = "train"
-        subj_split[subjs[1]] = "val"
-    else:
-        n_val = max(1, round(n * 0.15))
-        n_test = max(1, round(n * 0.15))
-        for i, s in enumerate(subjs):
-            if i < n_val: subj_split[s] = "val"
-            elif i < n_val + n_test: subj_split[s] = "test"
-            else: subj_split[s] = "train"
+    rng = np.random.default_rng(42)
+    subj_split = {}
+    for sig, subjs in sorted(sig_groups.items()):
+        subjs = sorted(subjs)
+        rng.shuffle(subjs)
+        n = len(subjs)
+        if n == 1:
+            subj_split[subjs[0]] = "train"
+        elif n == 2:
+            subj_split[subjs[0]] = "train"
+            subj_split[subjs[1]] = "val"
+        else:
+            n_val = max(1, round(n * 0.15))
+            n_test = max(1, round(n * 0.15))
+            for i, s in enumerate(subjs):
+                if i < n_val: subj_split[s] = "val"
+                elif i < n_val + n_test: subj_split[s] = "test"
+                else: subj_split[s] = "train"
 
 splits = pd.DataFrame({
     "segment_id": meta["segment_id"],
     "subject_id": meta["subject_id"],
+    "source_video": meta["source_video"],
     "split": meta["subject_id"].map(subj_split),
 })
+assert splits["split"].notna().all(), "Có subject_id chưa có trong subject_video_split_map.csv"
+
+# Assert chống rò rỉ theo source_video và subject_id (bao gồm video demo P1042751_720.mp4)
+_v_norm = splits["source_video"].astype(str).map(lambda s: Path(s.replace("\\", "/")).name.lower())
+_train_v = set(_v_norm[splits["split"] == "train"])
+_val_v   = set(_v_norm[splits["split"] == "val"])
+_test_v  = set(_v_norm[splits["split"] == "test"])
+assert _train_v.isdisjoint(_test_v), f"Rò rỉ source_video giữa train và test: {_train_v & _test_v}"
+assert _train_v.isdisjoint(_val_v), f"Rò rỉ source_video giữa train và val: {_train_v & _val_v}"
+assert _train_v.isdisjoint(EXCLUDED_DEMO_VIDEOS), f"Video demo lọt vào train: {_train_v & EXCLUDED_DEMO_VIDEOS}"
+for sp_name in ("train", "val", "test"):
+    n_subj = splits.loc[splits["split"] == sp_name, "subject_id"].nunique()
+    print(f"  [Split subjects] {sp_name:5s}: {n_subj} người")
+
 meta.to_csv(ANN_DIR / "metadata.csv", index=False)
 splits.to_csv(ANN_DIR / "splits.csv", index=False)
+splits[["subject_id", "source_video", "split"]].drop_duplicates().to_csv(
+    ANN_DIR / "subject_video_split_map.csv", index=False
+)
 
 # 6. In bảng Audit bộ 7 nguồn
 df_m = meta.merge(splits[["segment_id", "split"]], on="segment_id")

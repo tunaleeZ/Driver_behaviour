@@ -102,8 +102,8 @@ Pipeline kết hợp 3 nhánh để triệt tiêu *domain shift* góc camera và
 3. **Nhánh Object Detection (`YOLOv8n` — COCO class 67 `cell phone`):** Phát hiện điện thoại trực tiếp ở cả góc nghe áp tai.
    - **Luật `PHONE`:** `conf >= 0.35` xuất hiện liên tục `>= 0.50s` (lọc nhiễu dây an toàn/cột B, giữ mượt `1.0s`), hoặc `p_lstm_phone >= 0.92` kết hợp cúi đầu `>= 1.5s`.
 
-### Đánh giá định lượng trên video thực tế Unseen (Ground Truth có timestamp)
-Trên video lái xe ban đêm **NITYMED `P1042751_720.mp4`** (129 giây, 4 đợt microsleep, hoàn toàn không có trong tập train):
+### Đánh giá định lượng trên video thực tế (Ground Truth có timestamp)
+Trên video lái xe ban đêm **NITYMED `P1042751_720.mp4`** (129 giây, 4 đợt microsleep — *lưu ý: ở lần chia cũ 7 nguồn, `DSM_S94` tương ứng video này từng lọt vào tập `train`; từ nhánh `fix/all-code`, `P1042751_720.mp4` / `DSM_S94` đã bị loại khỏi `train` và kiểm tra bằng assert chống rò rỉ theo `source_video` + `subject_video_split_map.csv`*):
 
 | Phương pháp | Sec-Acc | Sec Macro-F1 | False Alarm (báo nhầm) | Event Recall | Độ trễ TB |
 |---|---:|---:|---:|---:|---:|

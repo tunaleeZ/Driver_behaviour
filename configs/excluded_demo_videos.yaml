@@ -1,0 +1,8 @@
+# Videos and subjects reserved for unseen demo/evaluation.
+# split_guard.assert_no_video_leakage() forbids any of these from appearing in train.
+
+demo_videos:
+  - P1042751_720.mp4
+
+demo_subjects:
+  - DSM_S94
