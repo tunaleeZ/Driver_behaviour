@@ -1,6 +1,6 @@
 """Thí nghiệm nhiều lần chạy cho landmark_3lop_v1_bigdata (dùng lại dbm.train / dbm.evaluate).
 
-  seeds : train lại với nhiều seed trên split chuẩn, báo mean±std val/test.
+  seeds : train lại với nhiều seed trên split chuẩn, báo mean±std val/test, kèm F1 theo nguồn.
   cv    : 5-fold theo subject (stratified theo lớp, DSM_S94 ở ngoài), báo mean±std trên phần giữ lại.
           Chỉ để báo cáo, KHÔNG dùng để chọn cấu hình: các fold có chứa cả người của tập test chuẩn.
   reg   : so sánh early stopping theo val loss + dropout/weight decay, chọn theo mean VAL nhiều seed
@@ -21,6 +21,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / "src"), str(REPO)]
 
+from scripts.eval_per_source_loso import compute_segment_metrics_by_source  # noqa: E402
 from scripts.run_ablation_multiseed import aggregate_multiseed_metrics  # noqa: E402
 
 RUN = "landmark_3lop_v1_bigdata"
@@ -45,6 +46,33 @@ def summarize_segment_results(results: list[dict]) -> dict:
         "macro_f1_per_run": [round(s["macro_f1"], 4) for s in seg],
         "segments_without_window": results[0]["segments_without_window"],
     }
+
+
+def source_records(result: dict, source_of: dict[str, str]) -> list[dict]:
+    """Dự đoán từng segment của một kết quả dbm.evaluate, kèm nguồn dữ liệu."""
+    return [{"source": source_of[sid], "y_true": t, "y_pred": p}
+            for sid, t, p in zip(result["segment_ids"], result["segment_true"], result["segment_pred"])]
+
+
+def summarize_by_source(results: list[dict], source_of: dict[str, str]) -> dict:
+    """mean±std F1 theo nguồn; chỉ tính lớp có mặt trong nguồn (nguồn 1 lớp: F1 chỉ phản ánh recall)."""
+    runs = [compute_segment_metrics_by_source(source_records(r, source_of)) for r in results]
+    out = {}
+    for src, first in runs[0].items():
+        present = [c for c in CLASSES if first["per_class"][c]["n"] > 0]
+        out[src] = {
+            "segments_per_class": {c: first["per_class"][c]["n"] for c in present},
+            "macro_f1_present": aggregate_multiseed_metrics([r[src]["segment_macro_f1_present"] for r in runs]),
+            "per_class_f1": {c: aggregate_multiseed_metrics([r[src]["per_class"][c]["f1"] for r in runs]) for c in present},
+        }
+    return out
+
+
+def load_source_map(data_root: Path) -> dict[str, str]:
+    from dbm.data.datasets import infer_source_name
+
+    rows = pd.read_csv(data_root / "annotations/metadata.csv").to_dict("records")
+    return {str(r["segment_id"]): infer_source_name(r) for r in rows}
 
 
 def run_name(variant: str, suffix: str) -> str:
@@ -78,7 +106,10 @@ def run_seeds(a: argparse.Namespace) -> dict:
         ckpt = train_run(run_name(a.variant, f"s{seed}"), VARIANTS[a.variant], seed, a.data_root, a.out_dir)
         for split, res in results.items():
             res.append(evaluate(ckpt, root=a.data_root, split_name=split))
-    return {"run": RUN, "variant": a.variant, "seeds": a.seeds, **{split: summarize_segment_results(r) for split, r in results.items()}}
+    source_of = load_source_map(a.data_root)
+    return {"run": RUN, "variant": a.variant, "seeds": a.seeds,
+            **{split: {**summarize_segment_results(r), "per_source": summarize_by_source(r, source_of)}
+               for split, r in results.items()}}
 
 
 def run_cv(a: argparse.Namespace) -> dict:
@@ -101,7 +132,10 @@ def run_cv(a: argparse.Namespace) -> dict:
                       "segments_without_window": results[-1]["segments_without_window"]})
     summary = summarize_segment_results(results)
     del summary["segments_without_window"]  # khác nhau theo fold, đã ghi trong "folds"
-    return {"run": RUN, "variant": a.variant, "seed": a.seeds[0], "n_folds": a.folds, "held_out": summary, "folds": folds}
+    source_of = load_source_map(a.data_root)
+    pooled = compute_segment_metrics_by_source(rec for r in results for rec in source_records(r, source_of))
+    return {"run": RUN, "variant": a.variant, "seed": a.seeds[0], "n_folds": a.folds, "held_out": summary,
+            "per_source_pooled": pooled, "folds": folds}
 
 
 def regularization_table(variants: dict[str, dict], selected: str) -> str:

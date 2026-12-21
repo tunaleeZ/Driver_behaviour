@@ -123,6 +123,8 @@ def run_cross_source_transfer(
     def _one_way(x_tr, y_tr, x_te, y_te):
         assert len(x_tr) == len(y_tr) and len(x_tr) > 0
         assert len(x_te) == len(y_te) and len(x_te) > 0
+        if len(set(y_tr)) < 2:
+            return {"skipped": "train source has a single class", "n_train": len(x_tr), "n_test": len(x_te)}
         clf = make_pipeline(
             StandardScaler(),
             LogisticRegression(max_iter=1000, class_weight="balanced", random_state=seed),

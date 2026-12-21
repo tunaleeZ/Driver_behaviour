@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from dbm.data.splits import make_subject_folds
-from scripts.run_experiments_3class import VARIANTS, summarize_segment_results
+from scripts.run_experiments_3class import VARIANTS, summarize_by_source, summarize_segment_results
 
 REPO = Path(__file__).resolve().parents[1]
 CLASSES = ("normal", "sleepy", "phone")
@@ -31,6 +31,16 @@ def test_summarize_reports_mean_and_sample_std_per_class() -> None:
     assert s["macro_f1"]["mean"] == 0.65 and s["macro_f1"]["std"] == pytest.approx(0.0707, abs=1e-4)
     assert s["per_class_f1"]["sleepy"] == {"n": 2, "mean": 0.6, "std": 0.0, "formatted": "0.6000 ± 0.0000"}
     assert s["per_class_f1"]["phone"]["mean"] == 0.5
+
+
+def test_summarize_by_source_only_scores_classes_present_in_source() -> None:
+    ids, source_of = ["A", "B", "C", "D"], {"A": "3MDAD", "B": "3MDAD", "C": "3MDAD", "D": "YawDD"}
+    runs = [{"segment_ids": ids, "segment_true": [0, 1, 2, 1], "segment_pred": pred}
+            for pred in ([0, 1, 2, 1], [0, 1, 0, 1])]
+    rep = summarize_by_source(runs, source_of)
+    assert rep["3MDAD"]["segments_per_class"] == {"normal": 1, "sleepy": 1, "phone": 1}
+    assert rep["3MDAD"]["per_class_f1"]["phone"]["mean"] == 0.5
+    assert set(rep["YawDD"]["per_class_f1"]) == {"sleepy"} and rep["YawDD"]["macro_f1_present"]["mean"] == 1.0
 
 
 @pytest.fixture(scope="module")
@@ -69,6 +79,7 @@ def test_seeds_mode(data_root: Path) -> None:
     rep = _run("seeds", data_root, "--seeds", "1", "2")
     for split in ("val", "test"):
         assert rep[split]["macro_f1"]["n"] == 2 and set(rep[split]["per_class_f1"]) == set(CLASSES)
+        assert set(rep[split]["per_source"]) == {"3MDAD", "VP"}
     results = json.loads((data_root / "outputs/landmark_3lop_v1_bigdata_s1/results.json").read_text())
     assert "segment" not in results  # train() không tự chấm test khi eval_test: false
 
@@ -84,6 +95,7 @@ def test_cv_mode_holds_out_every_subject_once(data_root: Path) -> None:
 
     rep = _run("cv", data_root, "--folds", "2")
     assert rep["held_out"]["macro_f1"]["n"] == 2 and len(rep["folds"]) == 2
+    assert sum(v["n_segments"] for v in rep["per_source_pooled"].values()) == 60  # mỗi segment được chấm đúng 1 lần
     fold_meta = pd.read_csv(data_root / "experiments/cv_fold0/annotations/metadata.csv")
     assert set(fold_meta["subject_id"]) == set(meta["subject_id"])  # DSM_S94 trong fixture bị loại
 
