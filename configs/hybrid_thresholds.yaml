@@ -30,6 +30,15 @@ yolo_phone:
   max_stationary_sec: 4.0         # Reject completely static mounted phone far from face
   stationary_shift_px: 8.0
 
+# Phone held at the ear (YOLO cannot see it): MediaPipe hand stays next to the ear/cheek.
+# Geometric priors, NOT tuned on any video (in particular not on 1213.mp4 / P1042751_720.mp4).
+hand_near_ear:
+  min_detection_confidence: 0.5   # MediaPipe HandLandmarker default
+  max_distance_ratio: 0.30        # nearest hand landmark to ear/cheek point, in max(face w, h)
+  min_hold_sec: 1.0
+  gap_reset_sec: 0.30             # tolerate short hand-detection dropouts
+  phone_conf: 0.65                # above class_thresholds.phone, below the eyes-closed rules (>= 0.70)
+
 lstm_routing:
   min_window_valid_ratio: 0.50    # Windows with valid_ratio < 0.50 route to YOLO instead of LSTM
   phone_lstm_prob: 0.92

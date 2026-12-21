@@ -8,8 +8,11 @@ from dbm.hybrid import (
     BranchConfig,
     calibrate_baseline_with_quality_check,
     decide_hybrid_frame,
+    is_hand_near_ear,
     is_phone_near_driver,
+    load_hybrid_thresholds,
     summarize_event_contributions,
+    update_hold,
 )
 
 
@@ -93,6 +96,39 @@ class TestHybridBranches(unittest.TestCase):
         self.assertEqual(d.pred_cls, "phone")
         self.assertEqual(d.lstm_contrib, 0.0)
         self.assertGreater(d.yolo_contrib, 0.6)
+
+    def _decide(self, **kw):
+        base = dict(has_face=True, closed_sec=0.0, head_down_sec=0.0, phone_hold_sec=0.0, last_yolo_conf=0.0,
+                    lstm_probs=[0.97, 0.02, 0.01], thresholds=load_hybrid_thresholds("configs/hybrid_thresholds.yaml"))
+        return decide_hybrid_frame(**{**base, **kw})
+
+    def test_hand_held_at_ear_becomes_phone_when_yolo_and_lstm_miss_it(self) -> None:
+        self.assertEqual(self._decide(hand_near_ear_sec=0.9).pred_cls, "normal")
+        d = self._decide(hand_near_ear_sec=1.0)
+        self.assertEqual((d.pred_cls, d.trigger_reason, d.active_branches), ("phone", "rules:hand_near_ear", ("eye_head_rules",)))
+        self.assertEqual(self._decide(hand_near_ear_sec=5.0, branches=BranchConfig(enable_rules=False)).pred_cls, "normal")
+        # Resting the head on a hand with eyes closed is still sleepy; YOLO evidence keeps priority.
+        self.assertEqual(self._decide(hand_near_ear_sec=5.0, closed_sec=1.6).pred_cls, "sleepy")
+        self.assertEqual(self._decide(hand_near_ear_sec=5.0, phone_hold_sec=1.0, last_yolo_conf=0.8).trigger_reason, "yolo:cell_phone")
+        # Mostly faceless window: the rule must not be reported as a YOLO detection.
+        d = self._decide(hand_near_ear_sec=2.0, window_valid_ratio=0.3)
+        self.assertEqual((d.pred_cls, d.trigger_reason, d.yolo_contrib), ("phone", "rules:hand_near_ear", 0.0))
+
+    def test_is_hand_near_ear(self) -> None:
+        face, ears = (100, 100, 200, 200), [(105, 150), (195, 150)]
+        self.assertTrue(is_hand_near_ear([[(400, 400), (215, 165)]], ears, face, 0.30))
+        self.assertFalse(is_hand_near_ear([[(150, 195)]], ears, face, 0.30))  # hand on the chin
+        self.assertFalse(is_hand_near_ear([], ears, face, 0.30))
+        self.assertFalse(is_hand_near_ear([[(215, 165)]], None, None, 0.30))
+
+    def test_update_hold_tolerates_short_gap_then_resets(self) -> None:
+        hold = gap = 0.0
+        for active in [True] * 5 + [False] * 2 + [True] * 5:
+            hold, gap = update_hold(hold, gap, active, 0.1, gap_reset_sec=0.3)
+        self.assertAlmostEqual(hold, 1.0)
+        for _ in range(4):
+            hold, gap = update_hold(hold, gap, False, 0.1, gap_reset_sec=0.3)
+        self.assertEqual(hold, 0.0)
 
 
 if __name__ == "__main__":

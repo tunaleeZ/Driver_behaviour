@@ -11,9 +11,11 @@ from dbm.hybrid import (
     BranchConfig,
     calibrate_baseline_with_quality_check,
     decide_hybrid_frame,
+    is_hand_near_ear,
     is_phone_near_driver,
     load_hybrid_thresholds,
     summarize_event_contributions,
+    update_hold,
 )
 
 _parser = argparse.ArgumentParser(description="Hybrid 3-branch driver behavior inference demo.")
@@ -30,6 +32,7 @@ RAW_CFG = HYBRID_CFG["raw"]
 CAL_CFG = RAW_CFG["calibration"]
 EH_CFG = RAW_CFG["eye_head_rules"]
 YOLO_CFG = RAW_CFG["yolo_phone"]
+HAND_CFG = RAW_CFG["hand_near_ear"]
 ROUTE_CFG = RAW_CFG["lstm_routing"]
 BRANCH_CFG = BranchConfig(
     enable_lstm=not _args.disable_lstm,
@@ -145,7 +148,7 @@ def get_lstm_probs(t):
             return w["probs"]
     return windows[0]["probs"] if t < windows[0]["t0"] else windows[-1]["probs"]
 
-# 3. Quét MediaPipe (Face bbox + EAR + Blendshape eyeBlink + Pitch) & YOLOv8n (cell phone)
+# 3. Quét MediaPipe (Face bbox + EAR + Blendshape eyeBlink + Pitch + bàn tay) & YOLOv8n (cell phone)
 print("3/4 Đang quét MediaPipe + YOLOv8n...")
 task_path = Path("/content/face_landmarker.task")
 if not task_path.exists():
@@ -162,6 +165,20 @@ face_det = mp_vision.FaceLandmarker.create_from_options(
         output_face_blendshapes=True,
     )
 )
+hand_task_path = Path("/content/hand_landmarker.task")
+if not hand_task_path.exists():
+    urllib.request.urlretrieve(
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+        str(hand_task_path),
+    )
+hand_det = mp_vision.HandLandmarker.create_from_options(
+    mp_vision.HandLandmarkerOptions(
+        base_options=mp_python.BaseOptions(model_asset_path=str(hand_task_path)),
+        num_hands=2,
+        min_hand_detection_confidence=float(HAND_CFG["min_detection_confidence"]),
+    )
+)
+EAR_POINTS = (234, 454)  # mép mặt phải/trái, ngay trước tai
 yolo = YOLO("yolov8n.pt")
 LEFT_EYE, RIGHT_EYE = [33, 160, 158, 133, 153, 144], [362, 385, 387, 263, 373, 380]
 
@@ -177,22 +194,27 @@ W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HE
 n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
 face_boxes, phone_boxes = [None] * max(n_frames, 1), [None] * max(n_frames, 1)
+hand_boxes, hand_near_ear = [[]] * max(n_frames, 1), [False] * max(n_frames, 1)
 ear_series   = np.full(max(n_frames, 1), np.nan, dtype=np.float32)
 blink_series = np.zeros(max(n_frames, 1), dtype=np.float32)
 pitch_series = np.full(max(n_frames, 1), np.nan, dtype=np.float32)
 
 idx, last_fbox, last_ear, last_blink, last_pitch, last_pbox = 0, None, np.nan, 0.0, np.nan, None
+last_hboxes, last_near_ear = [], False
 while True:
     ok, frame = cap.read()
     if not ok:
         break
     if idx % 2 == 0:
-        res = face_det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        res = face_det.detect(mp_image)
+        ear_pts = None
         if res.face_landmarks:
             lms = res.face_landmarks[0]
             last_ear = compute_ear(lms, W, H)
             eye_y = 0.5 * (lms[33].y + lms[263].y)
             last_pitch = float((lms[1].y - eye_y) / (lms[152].y - eye_y + 1e-6))
+            ear_pts = [(lms[i].x * W, lms[i].y * H) for i in EAR_POINTS]
             xs, ys = [lm.x * W for lm in lms], [lm.y * H for lm in lms]
             x1, x2, y1, y2 = min(xs), max(xs), min(ys), max(ys)
             pw, ph = (x2 - x1) * 0.10, (y2 - y1) * 0.12
@@ -204,6 +226,9 @@ while True:
                 last_blink = 0.0
         else:
             last_fbox, last_ear, last_blink, last_pitch = None, np.nan, 0.0, np.nan
+        hands = [[(p.x * W, p.y * H) for p in hand] for hand in hand_det.detect(mp_image).hand_landmarks]
+        last_hboxes = [(min(x for x, _ in h), min(y for _, y in h), max(x for x, _ in h), max(y for _, y in h)) for h in hands]
+        last_near_ear = is_hand_near_ear(hands, ear_pts, last_fbox, float(HAND_CFG["max_distance_ratio"]))
     if idx % 3 == 0:
         yres = yolo.predict(frame, classes=[67], conf=float(YOLO_CFG["conf_threshold"]), imgsz=640, verbose=False)[0]
         if len(yres.boxes) > 0:
@@ -214,9 +239,11 @@ while True:
             last_pbox = None
     if idx < len(face_boxes):
         face_boxes[idx], ear_series[idx], blink_series[idx], pitch_series[idx], phone_boxes[idx] = last_fbox, last_ear, last_blink, last_pitch, last_pbox
+        hand_boxes[idx], hand_near_ear[idx] = last_hboxes, last_near_ear
     idx += 1
 cap.release()
 face_det.close()
+hand_det.close()
 
 # 4. Hiệu chuẩn 5s đầu có kiểm tra chất lượng (từ chối & hiệu chuẩn lại nếu EAR quá thấp hoặc mất mặt)
 print("4/4 Đang hiệu chuẩn, vẽ HUD & nén H.264...")
@@ -243,6 +270,7 @@ writer = cv2.VideoWriter(str(RAW_OUT), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W,
 
 dt, hud_h = 1.0 / fps, 56
 closed_sec, open_grace, head_down_sec, phone_hold_sec, phone_seen_sec, last_yolo_conf = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+ear_hold_sec, ear_gap_sec = 0.0, 0.0
 max_closed_seen = 0.0
 f_idx = 0
 frame_logs = []
@@ -270,6 +298,11 @@ while True:
     # Cúi đầu liên tục
     head_down_sec = head_down_sec + dt if (fbox is not None and pit_v > PITCH_DOWN_THRESH) else max(0.0, head_down_sec - 2.0 * dt)
 
+    # Tay ở sát tai/má liên tục (điện thoại áp tai, YOLO không thấy)
+    ear_hold_sec, ear_gap_sec = update_hold(
+        ear_hold_sec, ear_gap_sec, f_idx < idx and hand_near_ear[f_idx], dt, float(HAND_CFG["gap_reset_sec"])
+    )
+
     # Tính tỉ lệ valid trong cửa sổ 2s gần nhất; nếu < 0.5 chuyển cho nhánh YOLO thay vì LSTM
     win_len = max(1, int(round(fps * 2.0)))
     w_start = max(0, f_idx - win_len + 1)
@@ -283,6 +316,7 @@ while True:
         if is_phone_near_driver(
             pbox,
             fbox,
+            hand_boxes=hand_boxes[f_idx] if f_idx < idx else None,
             max_face_distance_ratio=float(YOLO_CFG["max_face_distance_ratio"]),
             allow_without_face=low_valid_window,
         )
@@ -308,6 +342,7 @@ while True:
         branches=BRANCH_CFG,
         thresholds=HYBRID_CFG,
         window_valid_ratio=win_valid_ratio,
+        hand_near_ear_sec=ear_hold_sec,
     )
     pred_cls, pred_conf = decision.pred_cls, decision.pred_conf
     frame_logs.append({"t": round(t, 3), **decision.to_dict()})

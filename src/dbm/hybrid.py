@@ -47,6 +47,8 @@ DEFAULT_THRESHOLDS = {
     "sleepy_combo_head_down_sec": 0.6,
     "phone_lstm_prob": 0.92,
     "phone_lstm_head_down_sec": 1.5,
+    "hand_near_ear_min_sec": 1.0,
+    "hand_near_ear_conf": 0.65,
     "class_thresholds": {"normal": 0.50, "sleepy": 0.65, "phone": 0.60},
 }
 
@@ -58,6 +60,7 @@ def load_hybrid_thresholds(config_path: Path | str) -> dict:
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     eh = raw.get("eye_head_rules", {})
     lr = raw.get("lstm_routing", {})
+    hand = raw.get("hand_near_ear", {})
     merged = {
         **DEFAULT_THRESHOLDS,
         "sleepy_closed_sec": float(eh.get("sleepy_closed_sec", DEFAULT_THRESHOLDS["sleepy_closed_sec"])),
@@ -65,6 +68,8 @@ def load_hybrid_thresholds(config_path: Path | str) -> dict:
         "sleepy_combo_head_down_sec": float(eh.get("sleepy_combo_head_down_sec", DEFAULT_THRESHOLDS["sleepy_combo_head_down_sec"])),
         "phone_lstm_prob": float(lr.get("phone_lstm_prob", DEFAULT_THRESHOLDS["phone_lstm_prob"])),
         "phone_lstm_head_down_sec": float(lr.get("phone_lstm_head_down_sec", DEFAULT_THRESHOLDS["phone_lstm_head_down_sec"])),
+        "hand_near_ear_min_sec": float(hand.get("min_hold_sec", DEFAULT_THRESHOLDS["hand_near_ear_min_sec"])),
+        "hand_near_ear_conf": float(hand.get("phone_conf", DEFAULT_THRESHOLDS["hand_near_ear_conf"])),
         "class_thresholds": dict(raw.get("class_thresholds", DEFAULT_THRESHOLDS["class_thresholds"])),
         "raw": raw,
     }
@@ -187,6 +192,28 @@ def is_phone_near_driver(
     return dist <= max_face_distance_ratio * face_scale
 
 
+def is_hand_near_ear(
+    hands: Sequence[Sequence[Sequence[float]]],
+    ear_points: Sequence[Sequence[float]] | None,
+    face_box: Sequence[float] | None,
+    max_distance_ratio: float,
+) -> bool:
+    """True if any hand landmark (pixels) is within max_distance_ratio * face size of an ear/cheek point."""
+    if not hands or not ear_points or face_box is None:
+        return False
+    _, _, fw, fh = _box_center_and_size(face_box)
+    limit = max_distance_ratio * max(fw, fh)
+    return any(math.dist(p, e) <= limit for hand in hands for p in hand for e in ear_points)
+
+
+def update_hold(hold_sec: float, gap_sec: float, active: bool, dt: float, gap_reset_sec: float) -> tuple[float, float]:
+    """Accumulate continuous active time; gaps shorter than gap_reset_sec neither add nor reset."""
+    if active:
+        return hold_sec + dt, 0.0
+    gap_sec += dt
+    return (0.0 if gap_sec >= gap_reset_sec else hold_sec), gap_sec
+
+
 def decide_hybrid_frame(
     *,
     has_face: bool,
@@ -198,6 +225,7 @@ def decide_hybrid_frame(
     branches: BranchConfig = BranchConfig(),
     thresholds: dict | None = None,
     window_valid_ratio: float = 1.0,
+    hand_near_ear_sec: float = 0.0,
 ) -> HybridDecision:
     """Fuse LSTM, eye/head rules, and YOLO branches with explicit per-branch contributions."""
     assert len(lstm_probs) == 3, f"Expected 3-class lstm_probs, got {len(lstm_probs)}"
@@ -236,9 +264,10 @@ def decide_hybrid_frame(
     else:
         conf_sleepy = 0.0
 
-    # 2. Phone score (YOLO hold or LSTM + head_down rule)
+    # 2. Phone score (YOLO hold, LSTM + head_down rule, or hand held at the ear)
     yolo_phone = 0.0
     lstm_phone = 0.0
+    hand_phone = 0.0
     phone_reason = ""
     if branches.enable_yolo and phone_hold_sec > 0.0:
         yolo_phone = min(0.98, 0.65 + 0.30 * float(last_yolo_conf) + 0.10 * (phone_hold_sec / 2.0))
@@ -250,12 +279,16 @@ def decide_hybrid_frame(
         lstm_phone = p_lstm_p
         conf_phone = p_lstm_p
         phone_reason = "lstm+head_down:phone" if branches.enable_rules else "lstm_only:phone"
+    elif branches.enable_rules and hand_near_ear_sec >= float(cfg["hand_near_ear_min_sec"]) - 1e-6:
+        hand_phone = float(cfg["hand_near_ear_conf"])
+        conf_phone = hand_phone
+        phone_reason = "rules:hand_near_ear"
     else:
         conf_phone = 0.0
 
     conf_normal = max(0.05, 1.0 - max(conf_sleepy, conf_phone))
 
-    if low_valid_route_yolo and branches.enable_yolo and conf_phone >= float(cls_thresh["phone"]):
+    if low_valid_route_yolo and branches.enable_yolo and yolo_phone >= float(cls_thresh["phone"]):
         return HybridDecision(
             pred_cls="phone",
             pred_conf=round(conf_phone, 4),
@@ -294,7 +327,7 @@ def decide_hybrid_frame(
         lstm_c, rules_c, yolo_c = lstm_sleepy, rules_sleepy, 0.0
         reason = sleepy_reason or "sleepy"
     elif pred_cls == "phone":
-        lstm_c, rules_c, yolo_c = lstm_phone, (0.1 if "head_down" in phone_reason else 0.0), yolo_phone
+        lstm_c, rules_c, yolo_c = lstm_phone, (0.1 if "head_down" in phone_reason else hand_phone), yolo_phone
         reason = phone_reason or "phone"
     else:
         lstm_c, rules_c, yolo_c = p_lstm_n, (1.0 - max(rules_sleepy, 0.0)) if branches.enable_rules else 0.0, 0.0
