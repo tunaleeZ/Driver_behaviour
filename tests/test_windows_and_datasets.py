@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from dbm.data.windows import make_windows
+from dbm.data.windows import count_valid_windows, make_windows, window_starts
 
 
 def test_make_windows_drop_default_discards_short_clip() -> None:
@@ -32,3 +32,6 @@ def test_make_windows_trailing_window_included() -> None:
     vals = np.arange(40 * 2, dtype=np.float32).reshape(40, 2)
     wins = make_windows(vals, "SEG1", label=0, window_size=30, stride=15, short_segment_policy="drop")
     assert [w.start for w in wins] == [0, 10]
+    assert window_starts(40, 30, 15, "drop") == [0, 10]
+    valid = np.ones(40, dtype=bool)
+    assert count_valid_windows(valid, 30, 15, min_valid_ratio=0.5, short_segment_policy="drop") == len(wins)

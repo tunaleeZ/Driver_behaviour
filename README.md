@@ -41,9 +41,11 @@ Dữ liệu `.npz` được trích xuất bằng MediaPipe Face Landmarker từ 
 
 | Tập | `normal` (segs / người / win) | `sleepy` (segs / người / win) | `phone` (segs / người / win) |
 |---|---|---|---|
-| **Train** | 198 / 103 / 2,602 | 165 / 40 / 930 | 150 / 44 / 2,027 |
-| **Val** | 35 / 21 / 298 | 34 / 8 / 57 | 27 / 9 / 404 |
-| **Test** *(theo `test_results.json`)* | 35 / 21 / 305 | 25 / 8 / 86 | 30 / 9 / 422 |
+| **Train** *(audit cũ, `pad`)* | 198 / 103 / 2,602 | 165 / 40 / 930 | 150 / 44 / 2,027 |
+| **Val** *(theo `val_results.json`, tổng 789 win)* | 35 / 21 / **302** | 34 / 8 / **65** | 27 / 9 / **422** |
+| **Test** *(theo `test_results.json`, tổng 813 win)* | 35 / 21 / **305** | 25 / 8 / **86** | 30 / 9 / **422** |
+
+> *Ghi chú thống nhất đếm window:* Bản audit cũ trong `train_3class_7sources.py` bỏ sót window cuối (`len(v) - window_size`) khi `starts[-1] + window_size < len(v)`, khiến bảng Val từng ghi `298 / 57 / 404` lệch với `val_results.json` (`302 / 65 / 422`). Đã thống nhất dùng chung `window_starts()` / `count_valid_windows()` với `make_windows()`.
 
 ---
 

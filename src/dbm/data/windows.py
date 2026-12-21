@@ -22,6 +22,46 @@ class Window:
     subject_id: str = ""
 
 
+def window_starts(
+    n_frames: int,
+    window_size: int,
+    stride: int,
+    short_segment_policy: str = "drop",
+) -> list[int]:
+    """Return canonical window start indices (including trailing tail window)."""
+    assert n_frames >= 0, f"n_frames must be >= 0, got {n_frames}"
+    assert window_size > 0 and stride > 0, "window_size and stride must be positive"
+    assert short_segment_policy in {"drop", "mask-pad", "pad"}
+    if n_frames == 0:
+        return []
+    if n_frames < window_size:
+        return [] if short_segment_policy == "drop" else [0]
+    starts = list(range(0, n_frames - window_size + 1, stride))
+    if starts[-1] + window_size < n_frames:
+        starts.append(n_frames - window_size)
+    return starts
+
+
+def count_valid_windows(
+    valid: np.ndarray,
+    window_size: int = 30,
+    stride: int = 15,
+    min_valid_ratio: float = 0.5,
+    short_segment_policy: str = "drop",
+) -> int:
+    """Count windows matching make_windows (including trailing window) and valid ratio."""
+    v = np.asarray(valid, dtype=bool)
+    assert v.ndim == 1, "valid must be 1D"
+    assert 0.0 <= min_valid_ratio <= 1.0
+    starts = window_starts(len(v), window_size, stride, short_segment_policy=short_segment_policy)
+    count = 0
+    for st in starts:
+        sl = v[st : min(st + window_size, len(v))]
+        if len(sl) > 0 and float(sl.mean()) >= min_valid_ratio:
+            count += 1
+    return count
+
+
 def make_windows(
     values: np.ndarray,
     segment_id: str,
@@ -65,9 +105,7 @@ def make_windows(
         mask[len(data) :] = False
         return [Window(np.concatenate([data, pad], axis=0), segment_id, label, 0, padded=True, mask=mask)]
 
-    starts = list(range(0, len(data) - window_size + 1, stride))
-    if starts[-1] + window_size < len(data):
-        starts.append(len(data) - window_size)
+    starts = window_starts(len(data), window_size, stride, short_segment_policy=short_segment_policy)
     full_mask = np.ones((window_size,), dtype=bool)
     return [
         Window(data[start : start + window_size], segment_id, label, start, padded=False, mask=full_mask)

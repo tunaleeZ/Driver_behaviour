@@ -140,10 +140,20 @@ if "quality" not in meta.columns:
     meta["quality"] = "good"
 meta["quality"] = meta["quality"].fillna("good").astype(str)
 
-# Lọc đúng 3 lớp, chất lượng tốt, có file .npz và >= 1 valid window
-def count_win(v, T=30, S=15, r=0.8):
-    if len(v) < T: return int(len(v) > 0 and v.mean() >= r)
-    return sum(1 for st in range(0, len(v) - T + 1, S) if v[st:st+T].mean() >= r)
+# Lọc đúng 3 lớp, chất lượng tốt, có file .npz và >= 1 valid window (thống nhất trailing window với make_windows)
+def count_win(v, T=30, S=15, r=0.5, short_segment_policy="drop"):
+    v = np.asarray(v, dtype=bool)
+    n = len(v)
+    if n == 0:
+        return 0
+    if n < T:
+        if short_segment_policy == "drop":
+            return 0
+        return int(float(v.mean()) >= r)
+    starts = list(range(0, n - T + 1, S))
+    if starts[-1] + T < n:
+        starts.append(n - T)
+    return sum(1 for st in starts if float(v[st:st + T].mean()) >= r)
 
 meta = meta[meta["label"].isin(["normal", "sleepy", "phone"])].copy()
 meta = meta[meta["quality"].str.lower() != "bad"].copy()
