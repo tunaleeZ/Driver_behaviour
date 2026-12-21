@@ -1,11 +1,27 @@
 
-VIDEO_NAME = "P1042751_720.mp4"   # File nằm trong Drive/MyDrive/Driver_Finetune/
-# =====================================================================
-
-import os, sys, csv, pkgutil, importlib, subprocess, urllib.request
+import argparse, json, os, sys, csv, pkgutil, importlib, subprocess, urllib.request
 from pathlib import Path
 import cv2
 import numpy as np
+
+_SRC_DIR = str(Path(__file__).resolve().parents[1] / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+from dbm.hybrid import BranchConfig, decide_hybrid_frame, summarize_event_contributions
+
+_parser = argparse.ArgumentParser(description="Hybrid 3-branch driver behavior inference demo.")
+_parser.add_argument("--video-name", type=str, default="P1042751_720.mp4")
+_parser.add_argument("--disable-lstm", action="store_true", help="Tắt nhánh Landmark-LSTM")
+_parser.add_argument("--disable-rules", action="store_true", help="Tắt nhánh luật mắt/đầu (MediaPipe)")
+_parser.add_argument("--disable-yolo", action="store_true", help="Tắt nhánh YOLOv8n cell phone")
+_args, _ = _parser.parse_known_args()
+
+VIDEO_NAME = _args.video_name
+BRANCH_CFG = BranchConfig(
+    enable_lstm=not _args.disable_lstm,
+    enable_rules=not _args.disable_rules,
+    enable_yolo=not _args.disable_yolo,
+)
 
 # 0. Tự động mount Drive, cài thư viện & clone repo (chạy được kể cả khi Colab vừa reset)
 if not Path("/content/drive/MyDrive").exists():
@@ -213,6 +229,7 @@ dt, hud_h = 1.0 / fps, 56
 closed_sec, open_grace, head_down_sec, phone_hold_sec, phone_seen_sec, last_yolo_conf = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
 max_closed_seen = 0.0
 f_idx = 0
+frame_logs = []
 
 while True:
     ok, frame = cap.read()
@@ -237,43 +254,29 @@ while True:
     # Cúi đầu liên tục
     head_down_sec = head_down_sec + dt if (fbox is not None and pit_v > PITCH_DOWN_THRESH) else max(0.0, head_down_sec - 2.0 * dt)
 
-    # Giữ mượt YOLO phone 2.0s
+    # Giữ mượt YOLO phone
     if pbox is not None:
         phone_seen_sec += dt
         last_yolo_conf = pbox[4]
         if phone_seen_sec >= 0.50:       # Phải thấy liên tục >= 0.5s mới xác nhận điện thoại thật
-            phone_hold_sec = 1.0         # Giữ mượt 1.0s (thay vì 2.0s)
+            phone_hold_sec = 1.0         # Giữ mượt 1.0s
     else:
         phone_seen_sec = max(0.0, phone_seen_sec - 2.0 * dt)
         phone_hold_sec = max(0.0, phone_hold_sec - dt)
 
-    p_lstm_n, p_lstm_s, p_lstm_p = get_lstm_probs(t)
-
-    # Độ tin cậy 3 lớp
-    if closed_sec >= 1.5:
-        conf_sleepy = min(0.99, 0.74 + 0.12 * (closed_sec - 1.5) + 0.14 * p_lstm_s)
-    elif closed_sec >= 1.0 and head_down_sec >= 0.6:
-        conf_sleepy = min(0.99, 0.70 + 0.12 * (closed_sec - 1.0) + 0.14 * p_lstm_s)
-    else:
-        conf_sleepy = min(0.45, (closed_sec / 1.5) * 0.45)
-
-    if phone_hold_sec > 0:
-        conf_phone = min(0.98, 0.65 + 0.30 * last_yolo_conf + 0.10 * (phone_hold_sec / 2.0))
-    elif p_lstm_p >= 0.92 and head_down_sec >= 1.5:
-        conf_phone = p_lstm_p
-    else:
-        conf_phone = 0.0
-
-    conf_normal = max(0.05, 1.0 - max(conf_sleepy, conf_phone))
-
-    # Chọn lớp vượt ngưỡng có độ tin cậy cao nhất
-    if fbox is None:
-        pred_cls, pred_conf = "no_face", 0.0
-    else:
-        scores = {"normal": conf_normal, "sleepy": conf_sleepy, "phone": conf_phone}
-        cands = {k: v for k, v in scores.items() if v >= THRESH[k]}
-        pred_cls = max(cands, key=cands.get) if cands else "normal"
-        pred_conf = scores[pred_cls]
+    lstm_probs = get_lstm_probs(t) if BRANCH_CFG.enable_lstm else [0.0, 0.0, 0.0]
+    decision = decide_hybrid_frame(
+        has_face=(fbox is not None),
+        closed_sec=closed_sec,
+        head_down_sec=head_down_sec,
+        phone_hold_sec=phone_hold_sec,
+        last_yolo_conf=last_yolo_conf,
+        lstm_probs=lstm_probs,
+        branches=BRANCH_CFG,
+        thresholds={"class_thresholds": THRESH},
+    )
+    pred_cls, pred_conf = decision.pred_cls, decision.pred_conf
+    frame_logs.append({"t": round(t, 3), **decision.to_dict()})
 
     c = COLORS[pred_cls]
 
@@ -311,6 +314,20 @@ while True:
 
 cap.release()
 writer.release()
+
+# Ghi log đóng góp riêng từng nhánh (theo frame & theo từng sự kiện)
+TIMELINE_OUT = DRIVE_DIR / f"hybrid_timeline_{STEM}.csv"
+EVENTS_OUT   = DRIVE_DIR / f"hybrid_events_{STEM}.json"
+if frame_logs:
+    with open(TIMELINE_OUT, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(frame_logs[0].keys()))
+        w.writeheader()
+        w.writerows(frame_logs)
+events_summary = summarize_event_contributions(frame_logs)
+EVENTS_OUT.write_text(
+    json.dumps({"branches": BRANCH_CFG.__dict__, "events": events_summary}, indent=2),
+    encoding="utf-8",
+)
 
 subprocess.run([
     "ffmpeg", "-y", "-i", str(RAW_OUT),
