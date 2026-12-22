@@ -242,7 +242,7 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
     return out
 
 
-def _save_confusion(out: Path, result: dict) -> None:
+def _save_confusion(out: Path, result: dict, labels: list[str] | None = None) -> None:
     """Save confusion matrices as PNG when matplotlib is available."""
     if "window" not in result:
         return
@@ -257,9 +257,13 @@ def _save_confusion(out: Path, result: dict) -> None:
                                        (axes[1], normalized, "Row normalized", ".2f")):
             ax.imshow(values, cmap="Blues", vmin=0)
             ax.set_title(title); ax.set_xlabel("Predicted"); ax.set_ylabel("True")
+            if labels:
+                ax.set_xticks(range(len(labels)), labels); ax.set_yticks(range(len(labels)), labels)
             for row in range(values.shape[0]):
                 for col in range(values.shape[1]):
-                    ax.text(col, row, format(values[row, col], fmt), ha="center", va="center", fontsize=7)
+                    dark = values[row, col] > values.max() / 2
+                    ax.text(col, row, format(values[row, col], fmt), ha="center", va="center", fontsize=9,
+                            color="white" if dark else "black")
         fig.tight_layout(); fig.savefig(out / "confusion_matrix.png", dpi=150); plt.close(fig)
     except ImportError:
         logger.warning("matplotlib unavailable; confusion_matrix.png not created")

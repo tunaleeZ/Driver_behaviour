@@ -375,4 +375,12 @@ OUT = "/content/drive/MyDrive/Driver_Finetune_exp"
 !python -m pytest -q
 ```
 
+Ma trận nhầm lẫn (mức segment, chấm mọi segment) và điểm test/3MDAD của một model cụ thể, vd. model demo trên Drive:
+
+```
+!python scripts/run_experiments_3class.py eval --data-root /content/data --ckpt /content/drive/MyDrive/Driver_Finetune_runs_v2/landmark_3lop_v1_bigdata_win15_s42/best.pt
+```
+
+Ghi `confusion_matrix.png` và `report.json` vào `<thư mục run>/test_all_segments/`. Các run thí nghiệm không có ảnh ma trận vì được train với `eval_test: false` (không nhìn test lúc chọn cấu hình).
+
 Bị ngắt giữa chừng thì chạy lại đúng lệnh đó; run đã xong sẽ được bỏ qua. Báo cáo: `reg.json`/`reg.md`, `seeds_win15.json`, `cv_win15.json`, `source_shortcut.json` trong `$OUT`.

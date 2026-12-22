@@ -229,7 +229,27 @@ def run_reg(a: argparse.Namespace) -> dict:
     return {"run": RUN, "seeds": a.seeds, "best_val_mean": best, "selected_by_val_mean": selected, "variants": variants}
 
 
-MODES = {"seeds": run_seeds, "cv": run_cv, "reg": run_reg}
+def run_eval(a: argparse.Namespace) -> dict:
+    """Chấm test 1 checkpoint (mọi segment) + 3MDAD; vẽ ma trận nhầm lẫn cạnh checkpoint."""
+    from dbm.train import _save_confusion
+
+    if a.ckpt is None:
+        raise SystemExit("eval cần --ckpt <thư mục run>/best.pt")
+    r = evaluate_all(a.ckpt, "test", a.data_root)
+    by_src = compute_segment_metrics_by_source(source_records(r, load_source_map(a.data_root)))
+    seg = r["segment_all"]
+    report = {"ckpt": str(a.ckpt), "classes": list(CLASSES), "macro_f1": seg["macro_f1"],
+              "per_class_f1": {c: row["f1"] for c, row in zip(CLASSES, seg["per_class"])},
+              "confusion_matrix": seg["confusion_matrix"], "segments_without_window": r["segments_without_window"],
+              "per_source_macro_f1_present": {s: m["segment_macro_f1_present"] for s, m in by_src.items()}}
+    out = a.ckpt.parent / "test_all_segments"
+    out.mkdir(exist_ok=True)
+    _save_confusion(out, {"window": seg}, list(CLASSES))
+    (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    return report
+
+
+MODES = {"seeds": run_seeds, "cv": run_cv, "reg": run_reg, "eval": run_eval}
 
 
 def main() -> None:
@@ -240,6 +260,7 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, nargs="+", default=[42, 1, 2, 3, 4], help="cv chỉ dùng seed đầu tiên")
     ap.add_argument("--folds", type=int, default=5)
     ap.add_argument("--variant", choices=VARIANTS, default="baseline", help="Cấu hình cho seeds/cv (reg chạy tất cả)")
+    ap.add_argument("--ckpt", type=Path, default=None, help="eval: best.pt cần chấm (ghi ảnh vào <run>/test_all_segments/)")
     a = ap.parse_args()
     a.out_dir = a.out_dir or a.data_root / "experiments"
 

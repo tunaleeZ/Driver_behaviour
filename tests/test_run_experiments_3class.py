@@ -87,6 +87,11 @@ def test_seeds_mode(data_root: Path) -> None:
     before = best.stat().st_mtime_ns
     assert _run("seeds", data_root, "--seeds", "1") and best.stat().st_mtime_ns == before  # chạy lại: không train lại
 
+    rep = _run("eval", data_root, "--ckpt", str(best))
+    cm = rep["confusion_matrix"]
+    assert sum(map(sum, cm)) == 12 and set(rep["per_source_macro_f1_present"]) == {"3MDAD", "VP"}  # mọi segment test
+    assert (best.parent / "test_all_segments/confusion_matrix.png").exists()
+
 
 def test_cv_mode_holds_out_every_subject_once(data_root: Path) -> None:
     meta = pd.read_csv(data_root / "annotations/metadata.csv")
