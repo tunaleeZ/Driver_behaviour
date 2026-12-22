@@ -83,6 +83,9 @@ def test_seeds_mode(data_root: Path) -> None:
         assert rep[split]["all_segments"]["macro_f1"]["n"] == 2
     results = json.loads((data_root / "outputs/landmark_3lop_v1_bigdata_s1/results.json").read_text())
     assert "segment" not in results  # train() không tự chấm test khi eval_test: false
+    best = data_root / "outputs/landmark_3lop_v1_bigdata_s1/best.pt"
+    before = best.stat().st_mtime_ns
+    assert _run("seeds", data_root, "--seeds", "1") and best.stat().st_mtime_ns == before  # chạy lại: không train lại
 
 
 def test_cv_mode_holds_out_every_subject_once(data_root: Path) -> None:

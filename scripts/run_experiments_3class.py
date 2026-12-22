@@ -122,6 +122,14 @@ def train_run(name: str, overrides: dict, seed: int, data_root: Path, out_dir: P
     cfg_path = out_dir / "_cfgs" / f"{name}.yaml"
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    from dbm.paths import DatasetPaths
+
+    done = DatasetPaths(dataset_root=data_root).outputs / name
+    if (done / "epochs.csv").is_file() and (done / "best.pt").is_file():  # epochs.csv chỉ ghi khi train xong
+        saved = yaml.safe_load((done / "config.yaml").read_text(encoding="utf-8"))
+        if all(saved.get(k) == v for k, v in cfg.items()):
+            print(f"\n======== SKIP {name}: đã train xong với cùng cấu hình ========", flush=True)
+            return done / "best.pt"
     print(f"\n================ TRAIN {name} ================", flush=True)
     return train(cfg_path, [], root=annotation_root or data_root, work_root=data_root, run_name=name) / "best.pt"
 
