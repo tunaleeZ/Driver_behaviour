@@ -4,6 +4,8 @@ Cập nhật 22/12/2026. Nhánh `improve/eval-and-phone`, tách từ `fix/all-co
 
 File này đọc độc lập được và là bản mới nhất. [HANDOFF_EVAL_PHONE.md](HANDOFF_EVAL_PHONE.md) giữ các bảng chi tiết và công dụng từng file trên Drive.
 
+So sánh ngắn phương pháp trước và hiện tại: [HANDOFF_SO_SANH.md](HANDOFF_SO_SANH.md).
+
 Quy ước: `mean ± std` tính trên 5 seed (42, 1, 2, 3, 4), std mẫu (n−1). Nếu không ghi khác, điểm là macro-F1 **chấm mọi clip** (mục 3.1). "Clip" và "segment" là một.
 
 ---
