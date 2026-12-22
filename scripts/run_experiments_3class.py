@@ -35,6 +35,11 @@ VARIANTS = {  # ghi đè lên cấu hình RUN (dropout 0.3, weight_decay 1e-4, d
     "es_loss_wd01": {"early_stopping_metric": "val_loss", "weight_decay": 0.1},
     "es_loss_drop05_wd01": {"early_stopping_metric": "val_loss", "dropout": 0.5, "weight_decay": 0.1},
     "win15": {"window_size": 15, "stride": 8},  # 1 s ở 15 FPS: clip DSM 1 s mới có window
+    # Chống overfit trên window 1 giây (val loss tăng sau epoch ~6-20 trong khi train loss vẫn giảm)
+    "win15_es_loss": {"window_size": 15, "stride": 8, "early_stopping_metric": "val_loss"},
+    "win15_aug": {"window_size": 15, "stride": 8, "feature_config": "landmark_lstm_aug"},
+    "win15_h32": {"window_size": 15, "stride": 8, "hidden_size": 32},
+    "win15_drop05_wd001": {"window_size": 15, "stride": 8, "dropout": 0.5, "weight_decay": 0.01},
 }
 
 
