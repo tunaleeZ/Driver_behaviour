@@ -1,5 +1,7 @@
 # Handoff: đánh giá lại Landmark-LSTM 3 lớp và luật phone áp tai
 
+> Bản tổng hợp mới nhất về mọi thay đổi: [HANDOFF_DAY_DU.md](HANDOFF_DAY_DU.md). File này giữ bảng chi tiết và công dụng từng file trên Drive.
+
 Nhánh `improve/eval-and-phone` (tách từ `fix/all-code-v2`). Tài liệu này phục vụ viết báo cáo và làm slide: đã sửa gì, kết quả thật là bao nhiêu, nên trình bày thế nào, còn thiếu gì.
 
 Mọi số liệu dưới đây là kết quả train thật trên bộ 7 nguồn, ngày 21–22/12/2026. **Số test của cấu hình chọn (window 1 giây) lấy từ lần chạy Colab** (`seeds_win15.json` trên Drive), vì nó đi cùng model demo. Các bảng so sánh (window 2 giây, chống overfit, CV, dấu vết nguồn) là lần chạy trên máy local (CPU), cùng code và cùng split; mỗi bảng ghi rõ nguồn. Định dạng `mean ± std` là trung bình và độ lệch chuẩn mẫu (n−1) qua 5 lần chạy. Báo cáo JSON gốc: `<DATA>/experiments/*.json` (không nằm trong git).
