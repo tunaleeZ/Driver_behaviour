@@ -14,11 +14,13 @@ Mọi số liệu dưới đây là kết quả train thật trên bộ 7 nguồ
 - **Riêng 3MDAD** (nguồn duy nhất đủ 3 lớp trong val/test): **0.702 ± 0.058**. Đây là con số gần năng lực thật nhất.
 - **Hạn chế lớn nhất:** model có dấu hiệu học "nguồn dữ liệu" thay vì hành vi. Bộ phân loại tuyến tính đoán đúng nguồn **96%** (đoán nguồn đông nhất chỉ đúng 36%), vì phần lớn các nguồn chỉ có 1 lớp.
 - **Các cách chống overfit (dừng theo val loss, dropout 0.5, weight decay) không cải thiện** so với cấu hình gốc.
-- **Hybrid:** thêm luật "tay sát tai/má liên tục ≥ 1 giây" → phone, cho trường hợp YOLO không thấy điện thoại. **Chưa kiểm chứng trên video thật.**
+- **Hybrid:** thêm luật "tay sát tai/má liên tục ≥ 1 giây" → phone, cho trường hợp YOLO không thấy điện thoại. Đã chạy đúng trên 1 video thật (mục 5.5), chưa đo độ chính xác.
 
 > Các số cũ (Test Seg F1 91.56%, 0.858…) **không dùng** trong báo cáo: chúng được đo trước khi sửa pipeline hoặc bỏ qua các segment không chấm được (xem mục 4.1).
 
 **Model demo (seed 42 trên Drive):** test macro-F1 mọi segment = **0.918**, 3MDAD = **0.797**. **Không trình bày 0.918 như năng lực của phương pháp**: seed 42 là seed may mắn nhất, cao hơn các seed khác khoảng 4 điểm, và trên val nó không phải seed tốt nhất. Số đại diện là trung bình 5 seed **0.878 ± 0.023**. Cách ghi trên slide: "Model demo: 0.918; trung bình 5 lần train: 0.878 ± 0.023". Chi tiết ở mục 4.3.
+
+**Model demo mới (22/12, chưa có trên Drive):** điểm thấp hơn khoảng 0.03 nhưng không còn báo nhầm người tỉnh trên DSM. Số riêng và cách dùng ở mục 5.5; **không trộn với các số Colab ở trên**.
 
 ---
 
@@ -294,7 +296,7 @@ Learning curve cho thấy val loss tăng sau epoch ~15. Dừng theo val loss x�
 
 ---
 
-### 5.4 Thêm dữ liệu DSM và lỗi nhãn (thử nghiệm, chưa thay model)
+### 5.4 Thêm dữ liệu DSM và lỗi nhãn (thử nghiệm; model demo mới ở mục 5.5)
 
 Nguồn DSM là bộ NITYMED (Kaggle `nikospetrellis/nitymed`). Bộ hiện tại chỉ cắt đoạn sleepy từ các video này, nên DSM luôn là sleepy.
 
@@ -314,6 +316,39 @@ Val, 5 seed, local, đã bỏ đoạn sai nhãn:
 Quy tắc đặt trước (macro-F1 val không kém quá 1 std và báo nhầm thấp hơn) **không đạt**: 0.882 < 0.890. Vì vậy chưa chấm test và chưa thay model; số ở mục 4.3 vẫn là của model hiện tại, trên nhãn gốc. Thêm dữ liệu không làm hết overfit.
 
 Chạy lại: `python scripts/add_nitymed_segments.py --data-root DATA --video-dir DATA/nitymed` (sau `make_npz_v2.py`; sửa trực tiếp `DATA/annotations`), rồi train với `--variant win15`. Trích dẫn NITYMED khi dùng; giấy phép CC BY-ND 4.0.
+
+### 5.5 Model demo mới: val loss theo clip + EMA (`win15_seg_ema`)
+
+Model demo mới train trên dữ liệu ở mục 5.4, thêm hai thay đổi:
+
+- **Val loss tính trung bình theo clip** (`val_loss_per_segment`): trước đó 3 clip phone dài của nguồn VP chiếm khoảng một nửa val loss.
+- **EMA trọng số** (`ema_decay: 0.99`): chấm và lưu bản trung bình trọng số qua các bước train.
+
+5 seed, local, nhãn đã làm sạch. Test chỉ chấm sau khi đã chốt model:
+
+| | Model cũ (`win15`) | Model mới (`win15_seg_ema`) |
+|---|---|---|
+| Val macro-F1 | **0.907 ± 0.017** | 0.881 ± 0.019 |
+| **Test macro-F1** | **0.856 ± 0.009** | 0.830 ± 0.012 |
+| Test 3MDAD | **0.666 ± 0.034** | 0.642 ± 0.039 |
+| Test: báo nhầm sleepy khi đang tỉnh (55 đoạn DSM) | 0.818 ± 0.057 | **0.000** |
+| Val loss: thay đổi trung bình giữa hai epoch | 0.052 | **0.013** |
+| Val loss: tăng từ đáy đến lúc dừng | 0.121 | **0.056** |
+
+Model mới **thấp hơn khoảng 0.03 macro-F1** trên cả val và test. Lý do chọn nó cho demo là không còn báo nhầm người tỉnh, không phải điểm cao hơn. Vẫn còn overfit. Các dòng val loss của hai cột dùng hai cách tính khác nhau (theo window và theo clip).
+
+Seed 42 (model demo mới): test macro-F1 0.824, 3MDAD 0.613. Không so các số này với 0.878/0.918: khác máy và khác nhãn.
+
+**Chạy demo Hybrid (local, seed 42 của hai model, 2 video demo; không chỉnh ngưỡng):**
+
+| Tỉ lệ thời gian LSTM (chạy riêng) đoán sleepy | Model cũ | Model mới |
+|---|---|---|
+| `1213.mp4` | 95% | 37% |
+| `P1042751_720.mp4` | 94% | 12% |
+
+- **Nhãn cuối của Hybrid giống hệt nhau** ở mọi khung hình với hai model. Trên hai video này, nhãn do luật mắt/đầu/tay và YOLO quyết định: khi luật đang bật, LSTM không thể tự báo sleepy, và chỉ báo phone khi xác suất ≥ 0.92 kèm cúi đầu.
+- **Vì vậy video demo không phải bằng chứng LSTM hoạt động tốt.** LSTM chạy riêng không nhận ra đoạn nghe điện thoại nào trong `1213.mp4`.
+- **Luật tay sát tai đã chạy với HandLandmarker thật:** ở `1213.mp4`, luật này giữ nhãn phone trong phần lớn đoạn 12.6–40 s; YOLO chỉ thấy điện thoại ở khoảng 29–31 s và 34–37 s. Đây là một video, chưa phải đo độ chính xác.
 
 ---
 
@@ -340,7 +375,7 @@ Chạy lại: `python scripts/add_nitymed_segments.py --data-root DATA --video-d
 | `gap_reset_sec` | 0.30 | cho phép mất tay ngắn |
 | `phone_conf` | 0.65 | độ tin cậy khi luật bật |
 
-**Hạn chế đã biết:** chống tay lên má với mắt mở cũng bị báo phone. **Chưa chạy với model HandLandmarker thật và video thật.** Mới chạy trọn script với detector giả (tay đặt sát tai trong 2 giây → sự kiện phone 1.3 giây, đúng lý do `rules:hand_near_ear`).
+**Hạn chế đã biết:** chống tay lên má với mắt mở cũng bị báo phone. Đã chạy đúng với HandLandmarker thật trên `1213.mp4` (mục 5.5); chưa đo độ chính xác trên nhiều video.
 
 **Slide gợi ý:** sơ đồ 3 nhánh (LSTM / luật mắt–đầu–tay / YOLO), nhánh luật có thêm ô "tay sát tai ≥ 1 s".
 
@@ -367,8 +402,9 @@ Biểu đồ nên có: cột macro-F1 (mọi segment) cho 2 giây và 1 giây, c
 
 | Việc | Trạng thái |
 |---|---|
-| Kiểm chứng luật phone áp tai với HandLandmarker thật | Chưa làm: cần video có cảnh áp điện thoại vào tai (không phải 2 video demo) và model `hand_landmarker.task` |
-| Checkpoint window 1 giây cho demo Hybrid | Chưa có trên Drive. Demo đọc `MyDrive/Driver_Finetune/landmark_3lop_v1_bigdata/best.pt`; cần chép `landmark_3lop_v1_bigdata_win15_s42/best.pt` vào chỗ đó |
+| Luật phone áp tai với HandLandmarker thật | Đã chạy đúng trên `1213.mp4` (mục 5.5). Chưa đo độ chính xác trên nhiều video |
+| Checkpoint cho demo Hybrid | Truyền bằng `--ckpt` (mục 9). Không truyền thì demo vẫn đọc `MyDrive/Driver_Finetune/landmark_3lop_v1_bigdata/best.pt` |
+| LSTM gần như không ảnh hưởng nhãn cuối của Hybrid | Chưa sửa (mục 5.5) |
 | Giảm học theo nguồn | Cần thêm dữ liệu đủ 3 lớp cho mỗi nguồn |
 | Aspect ratio các nguồn | Vẫn để `null` (chưa xác minh W/H thật) |
 | Notebook Colab | Chưa có các lệnh thí nghiệm mới; dùng lệnh ở mục 9 |
@@ -410,5 +446,18 @@ Ma trận nhầm lẫn (mức segment, chấm mọi segment) và điểm test/3M
 ```
 
 Ghi `confusion_matrix.png` và `report.json` vào `<thư mục run>/test_all_segments/`. Các run thí nghiệm không có ảnh ma trận vì được train với `eval_test: false` (không nhìn test lúc chọn cấu hình).
+
+Demo Hybrid với model chọn (cần cả `best.pt` và `stats.json` trong thư mục đó; video nằm trong `MyDrive/Driver_Finetune/`):
+
+```
+!python scripts/infer_hybrid_demo.py --video-name 1213.mp4 --ckpt /content/drive/MyDrive/Driver_Finetune/model_demo_ema_s42/best.pt
+```
+
+Train lại model demo mới trên Colab (dữ liệu mục 5.4; thư mục `--out-dir` riêng để không lẫn với run nhãn cũ):
+
+```
+!python scripts/add_nitymed_segments.py --data-root /content/data --video-dir /content/data/nitymed
+!python scripts/run_experiments_3class.py seeds --data-root /content/data --out-dir /content/drive/MyDrive/Driver_Finetune_exp_ema --variant win15_seg_ema
+```
 
 Bị ngắt giữa chừng thì chạy lại đúng lệnh đó; run đã xong sẽ được bỏ qua. Báo cáo: `reg.json`/`reg.md`, `seeds_win15.json`, `cv_win15.json`, `source_shortcut.json` trong `$OUT`.

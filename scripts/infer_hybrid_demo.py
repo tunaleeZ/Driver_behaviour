@@ -20,6 +20,7 @@ from dbm.hybrid import (
 
 _parser = argparse.ArgumentParser(description="Hybrid 3-branch driver behavior inference demo.")
 _parser.add_argument("--video-name", type=str, default="P1042751_720.mp4")
+_parser.add_argument("--ckpt", type=Path, default=None, help="best.pt của Landmark-LSTM (mặc định: landmark_3lop_v1_bigdata trong Driver_Finetune)")
 _parser.add_argument("--thresholds-config", type=Path, default=Path(__file__).resolve().parents[1] / "configs/hybrid_thresholds.yaml")
 _parser.add_argument("--disable-lstm", action="store_true", help="Tắt nhánh Landmark-LSTM")
 _parser.add_argument("--disable-rules", action="store_true", help="Tắt nhánh luật mắt/đầu (MediaPipe)")
@@ -60,14 +61,15 @@ from ultralytics import YOLO
 
 DRIVE_DIR   = Path("/content/drive/MyDrive/Driver_Finetune")
 REPO_DIR    = Path("/content/Driver_behaviour")
-CKPT_PATH   = DRIVE_DIR / "landmark_3lop_v1_bigdata" / "best.pt"
+CKPT_PATH   = _args.ckpt or DRIVE_DIR / "landmark_3lop_v1_bigdata" / "best.pt"
 VIDEO_RAW   = DRIVE_DIR / VIDEO_NAME
 STEM        = VIDEO_RAW.stem
+TAG         = f"{STEM}_{CKPT_PATH.parent.name}" if _args.ckpt else STEM  # model khác không dùng lại CSV hay ghi đè video cũ
 
 VIDEO_CLEAN = Path(f"/content/{STEM}_clean.mp4")
-CSV_OUT     = Path(f"/content/preds_{STEM}.csv")
-RAW_OUT     = Path(f"/content/demo_{STEM}_raw.mp4")
-FINAL_OUT   = DRIVE_DIR / f"demo_final_{STEM}.mp4"
+CSV_OUT     = Path(f"/content/preds_{TAG}.csv")
+RAW_OUT     = Path(f"/content/demo_{TAG}_raw.mp4")
+FINAL_OUT   = DRIVE_DIR / f"demo_final_{TAG}.mp4"
 
 assert VIDEO_RAW.exists(), f"Không thấy '{VIDEO_RAW}' trong Driver_Finetune!"
 assert CKPT_PATH.exists(), f"Không thấy checkpoint '{CKPT_PATH}'!"
@@ -385,8 +387,8 @@ cap.release()
 writer.release()
 
 # Ghi log đóng góp riêng từng nhánh (theo frame & theo từng sự kiện)
-TIMELINE_OUT = DRIVE_DIR / f"hybrid_timeline_{STEM}.csv"
-EVENTS_OUT   = DRIVE_DIR / f"hybrid_events_{STEM}.json"
+TIMELINE_OUT = DRIVE_DIR / f"hybrid_timeline_{TAG}.csv"
+EVENTS_OUT   = DRIVE_DIR / f"hybrid_events_{TAG}.json"
 if frame_logs:
     with open(TIMELINE_OUT, "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(frame_logs[0].keys()))
