@@ -2,23 +2,23 @@
 
 Nhánh `improve/eval-and-phone` (tách từ `fix/all-code-v2`). Tài liệu này phục vụ viết báo cáo và làm slide: đã sửa gì, kết quả thật là bao nhiêu, nên trình bày thế nào, còn thiếu gì.
 
-Mọi số liệu dưới đây là kết quả train thật trên bộ 7 nguồn (CPU, ngày 21–22/12/2026). Định dạng `mean ± std` là trung bình và độ lệch chuẩn mẫu (n−1) qua 5 lần chạy. Báo cáo JSON gốc: `<DATA>/experiments/*.json` (không nằm trong git).
+Mọi số liệu dưới đây là kết quả train thật trên bộ 7 nguồn, ngày 21–22/12/2026. **Số test của cấu hình chọn (window 1 giây) lấy từ lần chạy Colab** (`seeds_win15.json` trên Drive), vì nó đi cùng model demo. Các bảng so sánh (window 2 giây, chống overfit, CV, dấu vết nguồn) là lần chạy trên máy local (CPU), cùng code và cùng split; mỗi bảng ghi rõ nguồn. Định dạng `mean ± std` là trung bình và độ lệch chuẩn mẫu (n−1) qua 5 lần chạy. Báo cáo JSON gốc: `<DATA>/experiments/*.json` (không nằm trong git).
 
 ---
 
 ## 1. Tóm tắt một trang (dùng cho slide mở đầu / kết luận)
 
 - **Cấu hình chọn theo val:** Landmark-LSTM, **window 1 giây** (15 frame ở 15 FPS, stride 8). Không chọn theo test.
-- **Kết quả chính (test, chấm mọi segment, 5 seed): macro-F1 = 0.860 ± 0.008.**
-- **CV 5-fold theo người (169 người): macro-F1 = 0.803 ± 0.077.**
-- **Riêng 3MDAD** (nguồn duy nhất đủ 3 lớp trong val/test): **0.667 ± 0.034**. Đây là con số gần năng lực thật nhất.
+- **Kết quả chính (test, chấm mọi segment, 5 seed, Colab): macro-F1 = 0.878 ± 0.023.**
+- **CV 5-fold theo người (169 người, local): macro-F1 = 0.803 ± 0.077.**
+- **Riêng 3MDAD** (nguồn duy nhất đủ 3 lớp trong val/test): **0.702 ± 0.058**. Đây là con số gần năng lực thật nhất.
 - **Hạn chế lớn nhất:** model có dấu hiệu học "nguồn dữ liệu" thay vì hành vi. Bộ phân loại tuyến tính đoán đúng nguồn **96%** (đoán nguồn đông nhất chỉ đúng 36%), vì phần lớn các nguồn chỉ có 1 lớp.
 - **Các cách chống overfit (dừng theo val loss, dropout 0.5, weight decay) không cải thiện** so với cấu hình gốc.
 - **Hybrid:** thêm luật "tay sát tai/má liên tục ≥ 1 giây" → phone, cho trường hợp YOLO không thấy điện thoại. **Chưa kiểm chứng trên video thật.**
 
 > Các số cũ (Test Seg F1 91.56%, 0.858…) **không dùng** trong báo cáo: chúng được đo trước khi sửa pipeline hoặc bỏ qua các segment không chấm được (xem mục 4.1).
 
-**Nếu slide chỉ đưa một model:** dùng **seed 42** (seed mặc định, chọn trước khi xem test; nó cũng là seed cao nhất). Test macro-F1 mọi segment = **0.872**, 3MDAD = **0.706**. Ghi kèm "trung bình 5 seed: 0.860 ± 0.008" để trả lời câu hỏi "chạy lại có ra như vậy không". Chi tiết ở mục 4.3.
+**Model demo (seed 42 trên Drive):** test macro-F1 mọi segment = **0.918**, 3MDAD = **0.797**. **Không trình bày 0.918 như năng lực của phương pháp**: seed 42 là seed may mắn nhất, cao hơn các seed khác khoảng 4 điểm, và trên val nó không phải seed tốt nhất. Số đại diện là trung bình 5 seed **0.878 ± 0.023**. Cách ghi trên slide: "Model demo: 0.918; trung bình 5 lần train: 0.878 ± 0.023". Chi tiết ở mục 4.3.
 
 ---
 
@@ -69,7 +69,8 @@ Driver_Finetune_runs_v2/
 
 ### Lưu ý về nguồn gốc số liệu
 
-- Các file trên Drive có vẻ là lần chạy trên **Colab** (kích thước file khác bản local vài byte). Các số trong tài liệu này là lần chạy trên **máy local (CPU)**, cùng code và cùng split. GPU và CPU cho kết quả lệch nhau một chút ở chữ số thứ 3. Khi đưa vào báo cáo, **lấy số từ đúng một nơi** (ưu tiên `seeds_win15.json` trên Drive vì nó đi cùng model demo) và đối chiếu lại các bảng ở mục 4.
+- Các file trên Drive là lần chạy trên **Colab** (GPU). Số test của window 1 giây trong tài liệu này lấy từ đó. Bản chạy local (CPU) cùng code, cùng split cho 0.860 ± 0.008, chênh khoảng 1 std của bản Colab: GPU và CPU cho model khác nhau ở từng seed. **So sánh giữa các cấu hình chỉ làm trong cùng một máy**, vì vậy bảng 4.2 và cột window 2 giây là số local.
+- Ma trận nhầm lẫn và điểm seed 42 ở mục 4.3: `landmark_3lop_v1_bigdata_win15_s42/test_all_segments/` (`confusion_matrix.png`, `report.json`), tạo bằng lệnh `eval` ở mục 9.
 - Kết quả `reg` (bảng 4.2), `cv` (CV 5-fold) và `source_shortcut` chưa có trên Drive. Chạy lại bằng lệnh ở mục 9 nếu cần file gốc.
 
 ---
@@ -182,40 +183,42 @@ Cấu hình gốc chạy lại ngày 22/12 lệch ~0.005 so với ngày 21/12 (s
 
 ### 4.3 Cấu hình được chọn: window 1 giây
 
-**Test, 5 seed:**
+**Test, 5 seed.** Hai cột đầu cùng máy local, để so 2 giây với 1 giây; cột cuối là bản Colab đi cùng model demo, **dùng làm số báo cáo**:
 
-| | Window 2 giây (gốc) | **Window 1 giây** |
+| | Window 2 giây (local) | Window 1 giây (local) | **Window 1 giây (Colab)** |
+|---|---|---|---|
+| **Macro-F1, mọi segment** | 0.776 ± 0.021 | 0.860 ± 0.008 | **0.878 ± 0.023** |
+| F1 normal | 0.797 ± 0.011 | 0.900 ± 0.012 | 0.912 ± 0.016 |
+| F1 sleepy | 0.728 ± 0.050 | 0.859 ± 0.013 | 0.884 ± 0.034 |
+| F1 phone | 0.802 ± 0.021 | 0.820 ± 0.008 | 0.837 ± 0.028 |
+| Macro-F1, segment có window | 0.858 ± 0.024 | 0.877 ± 0.008 | 0.895 ± 0.023 |
+| Segment không có window (sleepy / phone) | 6/26, 3/34 | 0/26, 2/34 | 0/26, 2/34 |
+
+**Từng seed (Colab).** `seeds_win15.json` chỉ lưu điểm từng seed ở chế độ "segment có window" (`macro_f1_per_run`):
+
+| Seed | Val (segment có window) | Test (segment có window) |
 |---|---|---|
-| **Macro-F1, mọi segment** | 0.776 ± 0.021 | **0.860 ± 0.008** |
-| F1 normal | 0.797 ± 0.011 | 0.900 ± 0.012 |
-| F1 sleepy | 0.728 ± 0.050 | 0.859 ± 0.013 |
-| F1 phone | 0.802 ± 0.021 | 0.820 ± 0.008 |
-| Macro-F1, segment có window | 0.858 ± 0.024 | 0.877 ± 0.008 |
-| Segment không có window (sleepy / phone) | 6/26, 3/34 | 0/26, 2/34 |
+| **42** (model demo) | 0.930 | **0.936** |
+| 1 | **0.947** | 0.891 |
+| 2 | 0.918 | 0.881 |
+| 3 | 0.936 | 0.879 |
+| 4 | 0.937 | 0.890 |
 
-**Từng seed trên test** (window 1 giây, chấm mọi segment):
+Seed 42 là seed mặc định, được chọn trước khi xem test. Trên val nó đứng thứ 4/5, nhưng trên test nó cao nhất và cao hơn các seed khác khoảng 4 điểm. Nghĩa là **điểm test cao của seed 42 là may mắn**, không phải nhờ chọn: nếu chọn seed theo val thì đã lấy seed 1. Báo cáo dùng trung bình 5 seed; 0.918 chỉ là điểm của model demo.
 
-| Seed | Macro-F1 | F1 normal | F1 sleepy | F1 phone | 3MDAD macro-F1 |
-|---|---|---|---|---|---|
-| **42** (dùng cho demo) | **0.872** | 0.917 | 0.873 | 0.825 | **0.706** |
-| 1 | 0.861 | 0.901 | 0.852 | 0.831 | 0.693 |
-| 2 | 0.853 | 0.882 | 0.857 | 0.818 | 0.642 |
-| 3 | 0.851 | 0.899 | 0.842 | 0.812 | 0.624 |
-| 4 | 0.862 | 0.901 | 0.873 | 0.812 | 0.668 |
+**Model demo (seed 42), test, mọi segment** (`test_all_segments/report.json`): macro-F1 **0.918**; F1 normal 0.930, sleepy 0.939, phone 0.886; 3MDAD **0.797**.
 
-Seed 42 là seed mặc định, được chọn trước khi xem test (tình cờ cũng cao nhất). Không chọn seed theo điểm test.
-
-**Ma trận nhầm lẫn seed 42, test, mọi segment** (hàng = nhãn thật, cột = dự đoán):
+**Ma trận nhầm lẫn** (hàng = nhãn thật, cột = dự đoán; ảnh: `test_all_segments/confusion_matrix.png`):
 
 | | normal | sleepy | phone |
 |---|---|---|---|
-| **normal** | 33 | 1 | 1 |
-| **sleepy** | 0 | 24 | 2 |
-| **phone** | 4 | 4 | 26 |
+| **normal** | 33 | 0 | 2 |
+| **sleepy** | 0 | 23 | 3 |
+| **phone** | 3 | 0 | 31 |
 
-Phone bị nhầm nhiều nhất (8/34 segment), trong đó 2 segment phone không có window nên tính là normal.
+87/95 segment đúng. Lỗi chủ yếu dính tới phone: 3 clip sleepy và 2 clip normal bị báo phone, 3 clip phone bị báo normal (2 trong số đó không có window nên tự động tính là normal). Không có nhầm lẫn nào giữa normal và sleepy.
 
-**CV 5-fold theo người** (mỗi fold 33–34 người được giữ lại, 17 người val, 118–119 người train):
+**CV 5-fold theo người, local** (mỗi fold 33–34 người được giữ lại, 17 người val, 118–119 người train):
 
 | | Window 2 giây | **Window 1 giây** |
 |---|---|---|
@@ -231,17 +234,19 @@ CV dùng toàn bộ 169 người (có cả người của tập test chuẩn), n
 
 Với nguồn chỉ có 1 lớp, F1 thực chất chỉ phản ánh recall (không thể có false positive từ lớp khác trong cùng nguồn), nên nguồn 1 lớp gần như luôn đạt điểm cao.
 
-**Test, 5 seed, window 1 giây** (số segment: normal/sleepy/phone):
+**Test, 5 seed, window 1 giây, Colab** (số segment: normal/sleepy/phone; chỉ chấm segment có window):
 
 | Nguồn | Segment | Macro-F1 (các lớp có mặt) | normal | sleepy | phone |
 |---|---|---|---|---|---|
-| **3MDAD** | 7/7/26 | **0.667 ± 0.034** | 0.618 ± 0.074 | **0.569 ± 0.028** | 0.813 ± 0.012 |
-| DSM | –/19/– | 0.995 ± 0.012 | – | 0.995 | – |
-| YawDD | 26/–/– | 0.996 ± 0.009 | 0.996 | – | – |
+| **3MDAD** | 7/7/26 | **0.702 ± 0.058** | 0.655 ± 0.091 | **0.619 ± 0.076** | 0.831 ± 0.035 |
+| DSM | –/19/– | 1.000 | – | 1.000 | – |
+| YawDD | 26/–/– | 1.000 | 1.000 | – | – |
 | VP | –/–/6 | 1.000 | – | – | 1.000 |
 | NTHU_DDD | 2/–/– | 1.000 | 1.000 | – | – |
 
-So với window 2 giây, 3MDAD trên test gần như không đổi (0.661 ± 0.041 → 0.667 ± 0.034), còn **F1 sleepy của 3MDAD giảm** (0.652 → 0.569). Trên val, 3MDAD tăng mạnh (0.711 → 0.845), nhưng val chỉ có 7 người 3MDAD.
+Khoảng cách giữa 3MDAD (0.70) và các nguồn 1 lớp (1.00) là bằng chứng rõ nhất cho việc model dựa vào nguồn (mục 5.2). Sleepy trên 3MDAD yếu nhất (0.62).
+
+So với window 2 giây (cùng máy local): 3MDAD trên test gần như không đổi (0.661 ± 0.041 → 0.667 ± 0.034), còn **F1 sleepy của 3MDAD giảm** (0.652 → 0.569). Trên val, 3MDAD tăng mạnh (0.711 → 0.845), nhưng val chỉ có 7 người 3MDAD.
 
 **CV gộp 5 fold** (mỗi segment được chấm đúng 1 lần):
 
@@ -326,8 +331,8 @@ Learning curve cho thấy val loss tăng sau epoch ~15. Dừng theo val loss x�
 4. **Giao thức:** chia theo người, chọn theo val, test chỉ để báo cáo, 5 seed, CV 5-fold.
 5. **Phát hiện 1: số cũ quá lạc quan** (0.858 → 0.776 khi chấm mọi segment).
 6. **Chống overfit:** bảng 4.2, kết luận không giúp.
-7. **Window 1 giây:** test 0.860 ± 0.008, CV 0.803 ± 0.077.
-8. **Phát hiện 2: học theo nguồn:** 96% đoán đúng nguồn; 3MDAD chỉ 0.667; DriverMVT sleepy 0.04.
+7. **Window 1 giây:** test 0.878 ± 0.023 (model demo 0.918), CV 0.803 ± 0.077; ma trận nhầm lẫn của model demo.
+8. **Phát hiện 2: học theo nguồn:** 96% đoán đúng nguồn; 3MDAD chỉ 0.702; DriverMVT sleepy 0.04.
 9. **Hybrid: phone áp tai:** cơ chế, thứ tự ưu tiên, hạn chế.
 10. **Hạn chế và hướng phát triển:** mục 8.
 
