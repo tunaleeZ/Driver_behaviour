@@ -1,0 +1,779 @@
+% ============================================================================
+% BÁO CÁO KHOA HỌC THEO ĐỊNH DẠNG IEEE CONFERENCE (US LETTER, 2 CỘT)
+% Khuyến nghị biên dịch bằng XeLaTeX hoặc LuaLaTeX (trên Overleaf: Menu ->
+% Compiler -> XeLaTeX) để hiển thị tiếng Việt Unicode và phông Times chuẩn.
+% Nội dung đầy đủ: Chương I - VI theo định dạng bài báo khoa học IEEE.
+% ============================================================================
+\documentclass[conference,letterpaper]{IEEEtran}
+
+% --- Hỗ trợ tiếng Việt cho cả XeLaTeX/LuaLaTeX và pdfLaTeX ---
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T5]{fontenc}
+  \usepackage{times}
+\else
+  \usepackage{fontspec}
+  \setmainfont{TeX Gyre Termes}
+  \setsansfont{TeX Gyre Heros}
+  \setmonofont{TeX Gyre Cursor}
+\fi
+
+% --- Các gói tiêu chuẩn cho bài báo IEEE ---
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{cite}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+
+% --- Việt hóa các nhãn tiêu đề chuẩn của IEEEtran ---
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{BẢNG}
+\renewcommand{\refname}{Tài liệu tham khảo}
+\renewcommand{\IEEEkeywordsname}{Từ khóa}
+
+% Tùy biến nhãn Tóm tắt cho phù hợp bài báo tiếng Việt theo form IEEE
+\makeatletter
+\def\IEEEabstractname{Tóm tắt}
+\renewenvironment{abstract}{%
+  \normalfont\small\bfseries
+  \textit{\IEEEabstractname}---%
+}{\par\vspace{0.5ex}}
+\makeatother
+
+\begin{document}
+
+% ============================================================================
+% TIÊU ĐỀ VÀ TÁC GIẢ (THEO FORM IEEE CONFERENCE TEMPLATE)
+% ============================================================================
+\title{Xây dựng hệ thống nhận diện hành vi người lái ô tô sử dụng mạng Landmark-LSTM và kiến trúc suy luận Hybrid}
+
+\author{
+  \IEEEauthorblockN{Lê Văn Cơ}
+  \IEEEauthorblockA{\textit{Trường Điện - Điện tử}\\
+  \textit{Đại học Bách khoa Hà Nội}\\
+  Hà Nội, Việt Nam\\
+  MSSV: 20233290}
+  \and
+  \IEEEauthorblockN{Nguyễn Ngọc Đạt}
+  \IEEEauthorblockA{\textit{Trường Điện - Điện tử}\\
+  \textit{Đại học Bách khoa Hà Nội}\\
+  Hà Nội, Việt Nam\\
+  MSSV: 20233302}
+  \and
+  \IEEEauthorblockN{Trần Tiến Đạt}
+  \IEEEauthorblockA{\textit{Trường Điện - Điện tử}\\
+  \textit{Đại học Bách khoa Hà Nội}\\
+  Hà Nội, Việt Nam\\
+  MSSV: 20233313}
+  \and
+  \IEEEauthorblockN{Nguyễn Anh Tuấn}
+  \IEEEauthorblockA{\textit{Trường Điện - Điện tử}\\
+  \textit{Đại học Bách khoa Hà Nội}\\
+  Hà Nội, Việt Nam\\
+  MSSV: 20233698}
+  \thanks{Báo cáo bài tập lớn môn Hệ thống Viễn thông (Mã lớp: 173865), Nhóm 10. Giảng viên hướng dẫn: PGS.TS. Nguyễn Thành Chuyên, Trường Điện - Điện tử, Đại học Bách khoa Hà Nội.}
+}
+
+\maketitle
+
+% ============================================================================
+% TÓM TẮT VÀ TỪ KHÓA
+% ============================================================================
+\begin{abstract}
+Nhận diện trạng thái buồn ngủ và sử dụng điện thoại qua camera khoang lái thường chịu ảnh hưởng bởi khác biệt góc quay, rò rỉ theo người lái và hiện tượng học đường tắt (\textit{shortcut learning}). Nhóm xây dựng mô hình Landmark-LSTM để phân loại ba trạng thái của người lái gồm bình thường (\textit{normal}), buồn ngủ (\textit{sleepy}) và dùng điện thoại (\textit{phone}). Hệ thống trích xuất 35 điểm mốc khuôn mặt 2D chuẩn hóa cùng 4 đặc trưng hình học để đưa vào mạng theo cửa sổ 1 giây. Quá trình huấn luyện sử dụng hàm mất mát kiểm định tính theo đoạn và trung bình động hàm mũ trọng số (EMA). Khi suy luận trên video thực tế, kiến trúc lai ba nhánh (Hybrid) tích hợp Landmark-LSTM với nhánh luật hình học--bàn tay có hiệu chuẩn cá nhân và bộ phát hiện điện thoại YOLOv8n. Tập dữ liệu gồm 927 đoạn video của 174 người lái, tổng hợp từ 7 gói thuộc 6 bộ dữ liệu công khai và chuẩn hóa về 15 FPS. Nhóm rà soát nhãn, bổ sung dữ liệu người lái tỉnh táo cho nguồn DSM và chia tập huấn luyện, kiểm định, kiểm thử độc lập theo người lái. Trên tập kiểm thử gồm 25 người lái độc lập, mô hình đề xuất đạt Macro-F1 $0.830 \pm 0.012$ qua 5 seed, cao hơn mô hình chỉ dùng đặc trưng hình học ($0.739 \pm 0.022$). Trên 55 đoạn video tỉnh táo của 2 người lái nguồn DSM, tỷ lệ báo nhầm buồn ngủ giảm từ 82\% xuống 0\%; tuy nhiên Macro-F1 giảm $0.026$ so với cấu hình 1 giây trên dữ liệu gốc. Mặc dù vậy, hiện tượng học đường tắt vẫn còn ở các nguồn đơn lớp, khiến Macro-F1 trên nguồn 3MDAD đủ ba lớp chỉ đạt $0.642 \pm 0.039$.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Nhận diện hành vi người lái, thị giác máy tính, Landmark-LSTM, MediaPipe, YOLOv8n, hệ thống suy luận lai, học chuỗi thời gian.
+\end{IEEEkeywords}
+
+% ============================================================================
+% CHƯƠNG I: TỔNG QUAN ĐỀ TÀI VÀ BÀI TOÁN NHẬN DIỆN HÀNH VI NGƯỜI LÁI
+% ============================================================================
+\section{Tổng quan đề tài và bài toán nhận diện hành vi người lái}
+
+\subsection{Đặt vấn đề}
+Trạng thái buồn ngủ và hành vi sử dụng điện thoại làm suy giảm khả năng quan sát, kéo dài thời gian phản xạ và tăng nguy cơ tai nạn giao thông. Do đó, bài toán giám sát người lái từ camera trong khoang lái là thành phần quan trọng của các hệ thống hỗ trợ lái xe nâng cao (ADAS).
+
+Trạng thái buồn ngủ thường diễn biến liên tục theo thời gian. Người lái có thể chớp mắt chậm, khép hờ mắt hoặc ngáp trước khi nhắm mắt kéo dài và gục đầu. Trong đề tài này, ngáp đơn lẻ không được gán nhãn \textit{sleepy}. Với hành vi dùng điện thoại, người lái thường cúi đầu nhìn màn hình hoặc đưa tay cầm máy áp sát tai. Các phương pháp dựa trên ngưỡng tĩnh rời rạc khó tổng quát hóa giữa nhiều người lái và dễ báo nhầm khi góc camera hoặc ánh sáng thay đổi.
+
+Để khắc phục hạn chế của phân loại từng khung hình riêng lẻ, hướng tiếp cận kết hợp đặc trưng khuôn mặt với mạng Long Short-Term Memory (LSTM)~\cite{hochreiter1997lstm} cho phép mô hình hóa diễn biến liên tục của mắt, tư thế đầu và hình dạng khuôn mặt theo chuỗi thời gian.
+
+\subsection{Mục tiêu và phạm vi nghiên cứu}
+Nhóm hướng tới bốn mục tiêu chính:
+\begin{itemize}
+  \item Xây dựng quy trình trích xuất đặc trưng khuôn mặt và bàn tay từ video khoang lái bằng thư viện MediaPipe~\cite{lugaresi2019mediapipe}.
+  \item Đối chứng các mô hình học chuỗi gồm Geo-LSTM, Geo7-LSTM, Landmark-LSTM và mô hình tham khảo CNN-LSTM trên cùng giao thức đánh giá.
+  \item Chuẩn hóa dữ liệu đa nguồn về 15 FPS, chia tập độc lập theo người lái (\textit{subject-independent}) và huấn luyện mô hình phân loại ba lớp.
+  \item Tích hợp kiến trúc suy luận lai ba nhánh (Hybrid) kết hợp hiệu chuẩn cá nhân, luật tay sát tai và bộ phát hiện điện thoại YOLOv8n~\cite{jocher2023yolov8} cho video thực tế.
+\end{itemize}
+
+Hệ thống xử lý video thu từ camera đặt trong khoang lái hướng về phía người lái. Trong thiết kế mở rộng của mã nguồn, bài toán hỗ trợ năm lớp hành vi như tóm tắt tại Bảng~\ref{tab:taxonomy}. Tuy nhiên, do giới hạn về độ phủ nhãn của các bộ dữ liệu công khai và thời gian thực hiện, nhóm tập trung huấn luyện và đánh giá trên \textbf{ba lớp chính}: \textit{normal} (0), \textit{sleepy} (1) và \textit{phone} (2).
+
+\begin{table}[!t]
+\caption{Danh mục phân loại trạng thái và hành vi người lái trong khung bài toán}
+\label{tab:taxonomy}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}cl>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{STT} & \textbf{Nhãn} & \textbf{Đặc điểm nhận diện chính} \\
+\midrule
+0 & \textbf{normal} & Tư thế đầu và trạng thái mắt ổn định, tập trung lái xe \\
+1 & \textbf{sleepy} & Nhắm mắt kéo dài hoặc gục đầu \\
+2 & \textbf{phone} & Cầm, nhìn hoặc nghe điện thoại áp sát tai khi lái xe \\
+\midrule
+-- & drowsy$^{\mathrm{a}}$ & Mất tỉnh táo nặng, đầu gục lâu (khung mở rộng 5 lớp) \\
+-- & drinking$^{\mathrm{a}}$ & Tay cầm đồ uống, cổ ngửa (khung mở rộng 5 lớp) \\
+\bottomrule
+\end{tabularx}
+\vspace{2pt}
+\parbox{\columnwidth}{\footnotesize $^{\mathrm{a}}$Hai lớp mở rộng trong thiết kế 5 lớp; phạm vi triển khai chính tập trung 3 lớp.}
+\end{table}
+
+\subsection{Ý nghĩa và quy trình thực hiện}
+Về mặt khoa học, nghiên cứu lượng hóa hiệu quả của chuỗi điểm mốc khuôn mặt 2D chuẩn hóa so với đặc trưng hình học rút gọn trên mạng LSTM. Bên cạnh đó, nghiên cứu chỉ ra ảnh hưởng của việc đồng bộ tốc độ khung hình, chia tập độc lập theo người lái và hiện tượng học đường tắt (\textit{shortcut learning}) theo nguồn dữ liệu. Về mặt thực tiễn, hệ thống chỉ dùng camera khoang lái thông thường, không cần cảm biến gắn trên cơ thể và có chi phí tính toán thấp, phù hợp để phát triển thành mô-đun cảnh báo trong ADAS.
+
+Nhóm triển khai thực nghiệm theo bốn bước liên tiếp: (1) tổng hợp, rà soát nhãn và đồng bộ 7 gói dữ liệu công khai về 15 FPS; (2) chia tập huấn luyện, kiểm định và kiểm thử độc lập theo người lái, đồng thời loại bỏ hoàn toàn video demo; (3) huấn luyện và chọn cấu hình trên tập kiểm định qua nhiều seed; và (4) thử nghiệm kiến trúc suy luận Hybrid ba nhánh trên video thực tế.
+
+% ============================================================================
+% CHƯƠNG II: CƠ SỞ LÝ THUYẾT VÀ CÔNG NGHỆ SỬ DỤNG
+% ============================================================================
+\section{Cơ sở lý thuyết và công nghệ sử dụng}
+
+\subsection{Bài toán học có giám sát và hàm mất mát}
+Trong học có giám sát, mô hình phân loại ánh xạ chuỗi đặc trưng đầu vào $\mathbf{X}$ sang phân bố xác suất dự đoán $\hat{\mathbf{y}} = f(\mathbf{X}; \boldsymbol{\theta})$. Tham số $\boldsymbol{\theta}$ được tối ưu bằng cách cực tiểu hóa hàm mất mát trên tập huấn luyện $\mathcal{D}_{\text{train}}$:
+\begin{equation}
+  \boldsymbol{\theta}^{*} = \arg\min_{\boldsymbol{\theta}} \frac{1}{|\mathcal{D}_{\text{train}}|} \sum_{(\mathbf{X}_i, y_i) \in \mathcal{D}_{\text{train}}} \mathcal{L}\big(f(\mathbf{X}_i; \boldsymbol{\theta}),\, y_i\big),
+  \label{eq:erm}
+\end{equation}
+với $y_i \in \{0, \dots, C-1\}$ là nhãn thực tế và $C = 3$ là số lớp.
+
+Do số mẫu giữa các lớp không cân bằng, các thí nghiệm chính trong báo cáo sử dụng hàm mất mát \textbf{Weighted Cross-Entropy (WCE)}:
+\begin{equation}
+  \mathcal{L}_{\text{WCE}} = - w_{y} \log p_{y}, \qquad w_{c} = \frac{N}{C \cdot N_{c}},
+  \label{eq:wce}
+\end{equation}
+trong đó $p_y$ là xác suất dự đoán cho lớp đúng $y$, $N_c$ là số mẫu của lớp $c$, và $N = \sum_{c=0}^{C-1} N_c$ là tổng số mẫu huấn luyện. Bên cạnh WCE, mã nguồn cũng cài đặt sẵn Focal Loss~\cite{lin2017focal} và hàm mất mát nhạy chi phí (\textit{Cost-Sensitive Loss}) làm tùy chọn mở rộng nhưng không dùng cho mô hình đề xuất. Để hạn chế quá khớp (\textit{overfitting}), hệ thống kết hợp Dropout, suy giảm trọng số trong bộ tối ưu AdamW~\cite{loshchilov2019adamw}, dừng sớm (\textit{Early Stopping}) và lưu trọng số tốt nhất theo tập kiểm định độc lập.
+
+\subsection{Thư viện MediaPipe và các đặc trưng khuôn mặt}
+MediaPipe~\cite{lugaresi2019mediapipe} là thư viện mã nguồn mở do Google phát triển, hỗ trợ suy luận thị giác máy tính nhẹ trên CPU. Hệ thống sử dụng hai mô-đun: \textbf{MediaPipe Face Landmarker} (lưới 478 điểm mốc khuôn mặt ở Hình~\ref{fig:mediapipe} và các hệ số biểu cảm \textit{blendshapes} như \texttt{eyeBlink}) và \textbf{MediaPipe Hand Landmarker} (21 điểm mốc bàn tay cho luật tay sát tai ở nhánh Hybrid).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/mediapipe_facemesh.png}
+\caption{Minh họa lưới 478 điểm mốc khuôn mặt trích xuất bằng MediaPipe Face Landmarker.}
+\label{fig:mediapipe}
+\end{figure}
+
+\subsubsection{Tỷ lệ mở mắt (Eye Aspect Ratio -- EAR)}
+Được đề xuất bởi Soukupová và Čech~\cite{soukupova2016ear}, EAR đo tỷ lệ giữa khoảng cách mí mắt theo phương dọc và chiều rộng mắt theo phương ngang từ 6 điểm mốc quanh mỗi mắt ($p_1, \dots, p_6$, Hình~\ref{fig:ear}):
+\begin{equation}
+  \text{EAR} = \frac{\|p_2 - p_6\|_2 + \|p_3 - p_5\|_2}{2\,\|p_1 - p_4\|_2}.
+  \label{eq:ear}
+\end{equation}
+Hệ thống tính riêng $\text{EAR}_L, \text{EAR}_R$ rồi lấy trung bình $\text{EAR}_{\text{avg}} = (\text{EAR}_L + \text{EAR}_R)/2$. Khi mắt mở, EAR ổn định quanh mức nền của từng người lái; khi mắt nhắm, EAR giảm về gần 0.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.72\columnwidth]{figures/ear_landmarks.png}
+\caption{Vị trí 6 điểm mốc giải phẫu quanh mắt ($p_1$--$p_6$) dùng để tính tỷ lệ mở mắt EAR.}
+\label{fig:ear}
+\end{figure}
+
+\subsubsection{Tỷ lệ mở miệng (Mouth Aspect Ratio -- MAR)}
+Tương tự EAR, MAR đo độ mở khoang miệng từ 6 điểm mốc quanh viền miệng ($m_1, \dots, m_6$):
+\begin{equation}
+  \text{MAR} = \frac{\|m_2 - m_6\|_2 + \|m_3 - m_5\|_2}{2\,\|m_1 - m_4\|_2}.
+  \label{eq:mar}
+\end{equation}
+Do nói chuyện hoặc cười cũng làm tăng MAR tức thời, MAR chỉ đóng vai trò đặc trưng bổ trợ trong chuỗi đầu vào. Như đã nêu ở Mục~I, ngáp đơn lẻ không được gán nhãn \textit{sleepy}.
+
+\subsubsection{Ước lượng tư thế đầu (Head Pose Estimation)}
+Tư thế đầu gồm ba góc Euler là quay ngang (\textit{Yaw}), cúi/ngẩng (\textit{Pitch}) và nghiêng (\textit{Roll}) như ở Hình~\ref{fig:head_pose}. Hệ thống ước lượng các góc này bằng bài toán Perspective-n-Point (\texttt{cv2.solvePnP}) từ 6 điểm mốc trên mặt đối chiếu với mô hình 3D tham chiếu. Độ biến thiên góc giữa hai khung hình hợp lệ liên tiếp ($\Delta\text{Yaw}, \Delta\text{Pitch}$) phản ánh động học quay đầu và gục đầu mà ít phụ thuộc góc lệch tĩnh của camera.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.82\columnwidth]{figures/head_pose_axes.png}
+\caption{Hệ trục tọa độ ba góc tư thế đầu: quay ngang (\textit{Yaw}), cúi/ngẩng (\textit{Pitch}) và nghiêng (\textit{Roll}).}
+\label{fig:head_pose}
+\end{figure}
+
+\subsubsection{Chuẩn hóa điểm mốc khuôn mặt 2D}
+Từ lưới 478 điểm của MediaPipe, hệ thống chọn $K = 35$ điểm mốc gồm 12 điểm quanh hai mắt, 18 điểm quanh miệng, đầu mũi, cằm, đỉnh trán và hai mép mặt, lưu dưới dạng tọa độ 2D $(x, y)$. Để giảm phụ thuộc vào vị trí khuôn mặt và khoảng cách tới camera, mỗi khung hình được dịch về gốc đầu mũi $\mathbf{p}_{\text{nose}}$ và chia cho khoảng cách giữa hai khóe mắt ngoài $d_{\text{eye}} = \|\mathbf{p}_{263} - \mathbf{p}_{33}\|_2$:
+\begin{equation}
+  \tilde{\mathbf{p}}_k = \frac{\mathbf{p}_k - \mathbf{p}_{\text{nose}}}{\max(d_{\text{eye}},\, \varepsilon)}, \quad k = 1, \dots, K,
+  \label{eq:lm_norm}
+\end{equation}
+với $\varepsilon > 0$ là hằng số rất nhỏ nhằm tránh chia cho 0.
+
+\subsection{Mạng Long Short-Term Memory (LSTM)}
+Mạng LSTM~\cite{hochreiter1997lstm} mở rộng mạng hồi tiếp bằng trạng thái ô nhớ $\mathbf{c}_t$ và ba cổng điều khiển ($\mathbf{f}_t, \mathbf{i}_t, \mathbf{o}_t$, Hình~\ref{fig:lstm_cell}) nhằm học phụ thuộc thời gian ổn định hơn. Với đầu vào $\mathbf{x}_t \in \mathbb{R}^{D}$ và trạng thái ẩn trước đó $\mathbf{h}_{t-1} \in \mathbb{R}^{H}$, các bước cập nhật tiêu chuẩn gồm:
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figures/lstm_cell.png}
+\caption{Cấu trúc bên trong một ô nhớ LSTM gồm cổng quên (\textit{Forget Gate}), cổng đầu vào (\textit{Input Gate}), cổng đầu ra (\textit{Output Gate}) và trạng thái ô nhớ (\textit{Cell State}).}
+\label{fig:lstm_cell}
+\end{figure}
+\begin{align}
+  \mathbf{f}_t &= \sigma(\mathbf{W}_f \mathbf{x}_t + \mathbf{U}_f \mathbf{h}_{t-1} + \mathbf{b}_f), \label{eq:lstm_f}\\
+  \mathbf{i}_t &= \sigma(\mathbf{W}_i \mathbf{x}_t + \mathbf{U}_i \mathbf{h}_{t-1} + \mathbf{b}_i), \label{eq:lstm_i}\\
+  \tilde{\mathbf{c}}_t &= \tanh(\mathbf{W}_c \mathbf{x}_t + \mathbf{U}_c \mathbf{h}_{t-1} + \mathbf{b}_c), \label{eq:lstm_g}\\
+  \mathbf{c}_t &= \mathbf{f}_t \odot \mathbf{c}_{t-1} + \mathbf{i}_t \odot \tilde{\mathbf{c}}_t, \label{eq:lstm_c}\\
+  \mathbf{o}_t &= \sigma(\mathbf{W}_o \mathbf{x}_t + \mathbf{U}_o \mathbf{h}_{t-1} + \mathbf{b}_o), \label{eq:lstm_o}\\
+  \mathbf{h}_t &= \mathbf{o}_t \odot \tanh(\mathbf{c}_t), \label{eq:lstm_h}
+\end{align}
+trong đó $\sigma(\cdot)$ là hàm sigmoid và $\odot$ là phép nhân từng phần tử. Cơ chế này giúp mô hình phân biệt chớp mắt ngắn với nhắm mắt kéo dài và nắm bắt diễn biến tư thế đầu trong cửa sổ thời gian.
+
+\subsection{Công nghệ và công cụ phát triển}
+Hệ thống được xây dựng trên hệ sinh thái Python mã nguồn mở, tóm tắt tại Bảng~\ref{tab:tech_stack}.
+
+\begin{table}[!t]
+\caption{Các công nghệ và công cụ chính được sử dụng trong đề tài}
+\label{tab:tech_stack}
+\centering
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Công nghệ / Công cụ} & \textbf{Vai trò trong hệ thống} \\
+\midrule
+Python ($\ge 3.10$) & Ngôn ngữ lập trình chính cho toàn bộ pipeline \\
+PyTorch (AMP) & Xây dựng, huấn luyện và suy luận mạng LSTM / CNN \\
+MediaPipe & Trích xuất Face Landmarker (478 điểm + blendshapes) và Hand Landmarker (21 điểm) \\
+Ultralytics YOLOv8n & Phát hiện vật thể điện thoại (lớp 67 COCO) ở nhánh Hybrid \\
+OpenCV \& FFmpeg & Đọc/ghi video, cắt đoạn video, chuẩn hóa mã hóa H.264 \\
+NumPy, Pandas, Scikit-learn & Xử lý mảng đặc trưng, quản lý metadata/split, tính chỉ số đánh giá \\
+Google Colab / Kaggle & Môi trường GPU hỗ trợ tiền xử lý và chạy bổ trợ (so sánh chính ở Mục~V chạy trên CPU) \\
+GitHub & Quản lý mã nguồn, cấu hình và kiểm thử tự động (pytest) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Các nguyên tắc kỹ thuật về dữ liệu và huấn luyện chuỗi}
+Để kết quả thực nghiệm đáng tin cậy trên dữ liệu video đa nguồn, nhóm áp dụng năm nguyên tắc sau:
+\begin{enumerate}
+  \item \textbf{Chống rò rỉ theo người lái:} Tập huấn luyện, kiểm định và kiểm thử được chia theo \texttt{subject\_id} và \texttt{source\_video} trước khi cắt cửa sổ trượt. Video dùng để demo hoặc chỉnh ngưỡng bị loại hoàn toàn khỏi tập huấn luyện.
+  \item \textbf{Đồng bộ tần số thời gian:} Các bộ dữ liệu gốc có tốc độ khung hình khác nhau (15, 25, 30, 60 FPS). Hệ thống nội suy theo dấu thời gian thực \texttt{timestamps\_ms} về cùng 15 FPS để độ dài cửa sổ $T$ đại diện cho cùng khoảng thời gian vật lý.
+  \item \textbf{Chuẩn hóa Z-score không rò rỉ:} Trung bình $\boldsymbol{\mu}$ và độ lệch chuẩn $\boldsymbol{\sigma}$ của từng chiều đặc trưng chỉ tính trên tập huấn luyện rồi lưu vào \texttt{stats.json} để dùng cho kiểm định, kiểm thử và suy luận:
+  \begin{equation}
+    \tilde{x}_{t,d} = \frac{x_{t,d} - \mu_d}{\max(\sigma_d,\, 10^{-8})}.
+    \label{eq:zscore}
+  \end{equation}
+  \item \textbf{Xử lý khung hình mất mặt và đoạn video ngắn:} Hệ thống không đệm lặp khung hình cuối (\texttt{pad}) trên các đoạn video ngắn để tránh tạo đoạn khung hình lặp ở cuối chỉ xuất hiện ở lớp \textit{sleepy}. Cửa sổ có tỷ lệ khung hình hợp lệ dưới $0.5$ bị loại khỏi huấn luyện LSTM.
+  \item \textbf{Tái lập và giao thức chọn mô hình:} Nhóm cố định nhiều seed ngẫu nhiên, so sánh cấu hình trên tập kiểm định và chỉ chấm tập kiểm thử sau khi chốt mô hình.
+\end{enumerate}
+
+% ============================================================================
+% CHƯƠNG III: PHÂN TÍCH, THIẾT KẾ KIẾN TRÚC HỆ THỐNG VÀ DỮ LIỆU
+% ============================================================================
+\section{Phân tích, thiết kế kiến trúc hệ thống và dữ liệu}
+
+\subsection{Yêu cầu của hệ thống}
+\subsubsection{Yêu cầu chức năng}
+Hệ thống nhận đầu vào là tệp video hoặc luồng camera khoang lái và phát hiện khuôn mặt, bàn tay người lái theo từng khung hình. Từ đó, hệ thống trích xuất EAR, MAR, tư thế đầu và 35 điểm mốc khuôn mặt để phân loại chuỗi theo ba lớp (\textit{normal}, \textit{sleepy}, \textit{phone}). Ở đầu ra, hệ thống hiển thị cảnh báo trực quan (HUD) và xuất nhật ký đóng góp của từng nhánh theo thời gian.
+
+\subsubsection{Yêu cầu phi chức năng}
+Hệ thống cần đạt độ chính xác cân bằng giữa ba lớp, đánh giá bằng Macro-F1 ở cấp độ đoạn video. Thiết kế hướng tới tốc độ xử lý gần thời gian thực, giảm dao động nhãn nhờ làm mượt và ngưỡng giữ. Ngoài ra, hệ thống cần thích nghi với góc camera khác nhau thông qua hiệu chuẩn cá nhân và có cấu trúc mô-đun dễ mở rộng.
+
+\subsection{Kiến trúc tổng thể hệ thống}
+Hình~\ref{fig:arch_overview} minh họa pipeline huấn luyện và suy luận theo chuỗi đặc trưng. MediaPipe Face Landmarker trích xuất đặc trưng từ video đầu vào thành các tệp nén \texttt{.npz}. Tiếp theo, hệ thống đồng bộ chuỗi về 15 FPS, chuẩn hóa Z-score và cắt cửa sổ trượt kích thước $(T, D)$. Dữ liệu cửa sổ được đưa vào mô hình chính Landmark-LSTM ($D=74$) hoặc các mô hình đối chứng Geo-LSTM ($D=4$) và Geo7-LSTM ($D=7$).
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.55cm and 0.65cm,
+  box/.style={rectangle, rounded corners=3pt, draw=black!80, thick, align=center, font=\footnotesize, minimum height=0.95cm, inner sep=4pt, fill=blue!5},
+  subbox/.style={rectangle, rounded corners=3pt, draw=black!75, thick, align=center, font=\footnotesize, minimum height=0.85cm, inner sep=4pt, fill=green!6},
+  basebox/.style={rectangle, rounded corners=3pt, draw=black!60, dashed, thick, align=center, font=\footnotesize, minimum height=0.85cm, inner sep=4pt, fill=gray!8},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, draw=black!80}
+]
+  \node[box, minimum width=2.0cm] (vid) {Video khoang lái\\(7 nguồn)};
+  \node[box, right=of vid, minimum width=2.4cm] (mp) {MediaPipe Face\\Landmarker (478 điểm)};
+  \node[box, right=of mp, minimum width=2.5cm] (prep) {Resample 15 FPS\\(\texttt{make\_npz\_v2.py})\\+ Chuẩn hóa Z-score};
+  \node[box, right=of prep, minimum width=2.3cm] (win) {Cửa sổ trượt\\$T=15$, stride $=8$\\(\texttt{valid} $\ge 0.5$)};
+
+  \node[subbox, above right=0.25cm and 0.75cm of win, minimum width=3.1cm] (lm) {\textbf{Nhánh chính: Landmark-LSTM}\\35 landmark 2D + 4 geo ($D=74$)\\LSTM(64) $\rightarrow$ MeanPool $\rightarrow$ FC};
+  \node[basebox, below right=0.25cm and 0.75cm of win, minimum width=3.1cm] (geo) {\textbf{Đối chứng: Geo / Geo7-LSTM}\\Đặc trưng hình học ($D=4$ hoặc $7$)\\LSTM(64) $\rightarrow$ MeanPool $\rightarrow$ FC};
+
+  \node[box, right=0.8cm of $(lm.east)!0.5!(geo.east)$, minimum width=2.1cm, fill=orange!10] (outnode) {Softmax 3 lớp\\(\textit{normal, sleepy,}\\ \textit{phone})};
+
+  \draw[arr] (vid) -- (mp);
+  \draw[arr] (mp) -- (prep);
+  \draw[arr] (prep) -- (win);
+  \draw[arr] (win.east) -- ++(0.3,0) |- (lm.west);
+  \draw[arr] (win.east) -- ++(0.3,0) |- (geo.west);
+  \draw[arr] (lm.east) -- ++(0.3,0) |- (outnode.west);
+  \draw[arr] (geo.east) -- ++(0.3,0) |- (outnode.west);
+\end{tikzpicture}%
+}
+\caption{Kiến trúc tổng thể pipeline trích xuất đặc trưng và phân loại chuỗi hành vi (so sánh nhánh chính Landmark-LSTM và nhánh đối chứng Geo/Geo7-LSTM).}
+\label{fig:arch_overview}
+\end{figure*}
+
+\subsection{Tập dữ liệu 7 nguồn và phân chia độc lập theo người lái}
+Để tăng đa dạng về ngoại hình, ánh sáng và góc camera, nhóm tổng hợp 7 gói dữ liệu từ 6 bộ dữ liệu công khai gồm 3MDAD~\cite{jegham20203mdad}, DriverMVT~\cite{othman2022drivermvt}, DSM (từ bộ NITYMED~\cite{petrellis2022nitymed}), YawDD~\cite{abtahi2014yawdd}, VP và NTHU-DDD~\cite{weng2016nthuddd}. Ở phiên bản gốc, sau khi lọc chất lượng, quy về 3 lớp và loại bỏ người lái \texttt{DSM\_S94} (11 đoạn video thuộc tệp demo \texttt{P1042751\_720.mp4}), dữ liệu gồm 791 đoạn video của 169 người lái độc lập. Sau khi rà soát nhãn và bổ sung dữ liệu, tập cuối cùng gồm \textbf{927 đoạn video} của \textbf{174 người lái} như ở Bảng~\ref{tab:dataset_sources}.
+
+\begin{table}[!t]
+\caption{Phân bố 927 đoạn video (174 người lái) theo nguồn và nhãn sau khi làm sạch và bổ sung}
+\label{tab:dataset_sources}
+\centering
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\columnwidth}{@{}lrrr>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Nguồn} & \textbf{N} & \textbf{S} & \textbf{P} & \textbf{Đặc điểm nổi bật} \\
+\midrule
+3MDAD & 50 & 50 & 180 & Nguồn duy nhất đủ 3 lớp ở kiểm định/kiểm thử \\
+DriverMVT & 95 & 23 & 30 & Đủ 3 lớp nhưng chỉ 2 người (ở huấn luyện) \\
+DSM (NITYMED) & 101 & 184 & 0 & Đoạn \textit{normal} chỉ có ở huấn luyện \\
+YawDD & 180 & 0 & 0 & Đơn lớp \textit{normal} \\
+VP & 0 & 0 & 26 & Đơn lớp \textit{phone} \\
+NTHU\_DDD & 8 & 0 & 0 & Đơn lớp \textit{normal} \\
+\midrule
+\textbf{Tổng} & \textbf{434} & \textbf{257} & \textbf{236} & \textbf{927 đoạn video / 174 người lái} \\
+\bottomrule
+\end{tabularx}
+\vspace{2pt}
+\parbox{\columnwidth}{\footnotesize Ghi chú: N = \textit{normal}, S = \textit{sleepy}, P = \textit{phone}.}
+\end{table}
+
+Bảng~\ref{tab:dataset_sources} cho thấy phần lớn nguồn chỉ chứa một lớp duy nhất (YawDD chỉ có \textit{normal}, VP chỉ có \textit{phone}, và ở dữ liệu gốc DSM chỉ có \textit{sleepy}). Chỉ có 3MDAD đủ cả 3 lớp trên tập kiểm định và tập kiểm thử. Ngoài ra, đa số đoạn video gốc của nguồn DSM chỉ dài khoảng 1 giây (15 khung hình ở 15 FPS). Hai đặc điểm này là lý do nhóm chọn cửa sổ 1 giây và bổ sung đánh giá theo từng nguồn cùng phép đo học đường tắt (\textit{shortcut learning}).
+
+\subsubsection{Rà soát nhãn và bổ sung dữ liệu}
+Khi kiểm tra độ mở mắt trên 149 đoạn video \textit{sleepy} gốc của nguồn DSM, nhóm phát hiện 29 đoạn có tổng thời lượng nhắm mắt dưới $0.4$\,s, không phù hợp với định nghĩa \textit{sleepy}. Nhóm loại 29 đoạn này khỏi cả ba tập (17 huấn luyện, 10 kiểm định, 2 kiểm thử). Trong bước rà soát này, mắt được tính là nhắm khi EAR thấp hơn \textbf{0.6 lần} mức mở mắt bình thường của chính video đó; tiêu chí hoàn toàn không dùng dự đoán của mô hình.
+
+Vì nguồn DSM ban đầu chỉ có lớp \textit{sleepy}, mô hình dễ học quy tắc ``video DSM là buồn ngủ'' thay vì học biểu hiện mắt. Để giảm lỗi này, nhóm trích thêm 165 đoạn video từ bộ NITYMED~\cite{petrellis2022nitymed} (nguồn gốc của DSM) và chỉ đưa vào tập huấn luyện:
+\begin{itemize}
+  \item \textbf{64 đoạn \textit{sleepy}} (từ 5 người lái mới): gán nhãn tự động theo ngưỡng chặt hơn là EAR thấp hơn \textbf{0.5 lần} mức bình thường và kéo dài ít nhất $0.8$\,s.
+  \item \textbf{101 đoạn \textit{normal}} (dài 2 giây): mắt mở rõ với EAR trung vị trên $0.85$ mức bình thường, không ngáp, không mất mặt và cách mọi đoạn nhắm mắt ít nhất $1$\,s.
+\end{itemize}
+Lưu ý rằng hai ngưỡng tỷ số EAR trên ($0.6$ để lọc đoạn sai nhãn và $0.5$ để gán nhãn tự động dữ liệu huấn luyện mới) là tiêu chí xử lý dữ liệu ngoại tuyến, tách biệt với ngưỡng $0.65$ dùng cho luật nhắm mắt khi suy luận Hybrid ở Mục~IV.B.
+
+Ngoài tập chính, nhóm tách riêng 75 đoạn video tỉnh táo của các người lái nguồn DSM thuộc tập kiểm định (20 đoạn, 2 người lái) và tập kiểm thử (55 đoạn, 2 người lái). Bộ đoạn này chỉ dùng để đo tỷ lệ báo nhầm buồn ngủ và không tham gia tính Macro-F1.
+
+\subsubsection{Cấu trúc siêu dữ liệu và phân chia tập}
+Mỗi đoạn video được quản lý trong tệp \texttt{metadata.csv} với các trường \texttt{segment\_id}, \texttt{source\_dataset}, \texttt{source\_video}, \texttt{subject\_id}, \texttt{start\_time}, \texttt{end\_time}, \texttt{duration}, \texttt{label}, \texttt{quality}, \texttt{camera\_view}, \texttt{lighting}, \texttt{glasses} và \texttt{occlusion}.
+
+Bản đồ phân chia gốc \texttt{subject\_video\_split\_map.csv} của 169 người lái được giữ nguyên. Năm người lái mới từ NITYMED chỉ đưa vào tập huấn luyện, tạo thành phân chia \textbf{124 người lái huấn luyện / 25 kiểm định / 25 kiểm thử} (Bảng~\ref{tab:dataset_splits}). Trước khi huấn luyện, hệ thống tự động kiểm tra để không có \texttt{subject\_id} hay \texttt{source\_video} nào trùng giữa ba tập, đồng thời bảo đảm \texttt{P1042751\_720.mp4} và \texttt{DSM\_S94} bị loại hoàn toàn.
+
+\begin{table}[!t]
+\caption{Phân bố số người lái và số đoạn video theo từng tập sau khi làm sạch và bổ sung}
+\label{tab:dataset_splits}
+\centering
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\columnwidth}{@{}lrrrrr@{}}
+\toprule
+\textbf{Tập} & \textbf{Người lái} & \textbf{Tổng đoạn} & \textbf{N} & \textbf{S} & \textbf{P} \\
+\midrule
+Huấn luyện & 124 & 744 & 364 & 208 & 172 \\
+Kiểm định & 25 & 90 & 35 & 25 & 30 \\
+Kiểm thử & 25 & 93 & 35 & 24 & 34 \\
+\midrule
+\textbf{Tổng} & \textbf{174} & \textbf{927} & \textbf{434} & \textbf{257} & \textbf{236} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Quy trình tiền xử lý dữ liệu và đồng bộ 15 FPS}
+Với video thô, quy trình chuẩn hóa gồm năm bước: kiểm kê video gốc, kiểm tra siêu dữ liệu, cắt đoạn video bằng FFmpeg kèm bỏ kênh âm thanh, chia tập theo người lái và trích xuất đặc trưng MediaPipe.
+
+Các tệp đặc trưng \texttt{.npz} trích xuất trước đây bị gán cứng 30 FPS, trong khi tốc độ khung hình gốc dao động từ 15 đến 60 FPS. Để chuẩn hóa mà không cần giải mã lại video, hệ thống chuyển đổi trực tiếp trên mảng đặc trưng qua bốn bước:
+\begin{enumerate}
+  \item Đọc dấu thời gian thực \texttt{timestamps\_ms}, cờ hợp lệ \texttt{valid}, mảng \texttt{geo} $(N, 7)$ và \texttt{lm\_sel} $(N, 35, 2)$.
+  \item Nội suy tuyến tính về lưới thời gian đều \textbf{15 FPS}; chỉ nội suy khi cả hai khung hình kề nhau đều hợp lệ (\texttt{valid=True}) để tránh lan truyền nhiễu mất mặt.
+  \item Tính lại $\Delta\text{Yaw}$ và $\Delta\text{Pitch}$ trên lưới 15 FPS mới giữa hai khung hình hợp lệ liên tiếp.
+  \item Ghi nhận tốc độ khung hình thực (\texttt{fps = 15.0}, \texttt{source\_fps}) và giữ nguyên mặt nạ \texttt{valid}.
+\end{enumerate}
+
+\subsection{Phân tích đặc trưng đầu vào}
+Bảng~\ref{tab:features_summary} tóm tắt ý nghĩa vật lý của các nhóm đặc trưng đầu vào.
+
+\begin{table}[!t]
+\caption{Tổng hợp các nhóm đặc trưng đầu vào và trạng thái, hành vi liên quan}
+\label{tab:features_summary}
+\centering
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}Xp{2.0cm}@{}}
+\toprule
+\textbf{Đặc trưng} & \textbf{Ý nghĩa vật lý} & \textbf{Trạng thái / hành vi} \\
+\midrule
+EAR & Tỷ lệ độ mở mắt trái/phải & \textit{sleepy}, \textit{normal} \\
+eyeBlink & Điểm nhắm mắt 3D blendshape & \textit{sleepy}, \textit{normal} \\
+MAR & Tỷ lệ độ mở miệng & Bổ trợ (ngáp $\neq$ \textit{sleepy}) \\
+Yaw, Pitch, Roll & Góc quay, cúi và nghiêng đầu & \textit{sleepy}, \textit{phone}, \textit{normal} \\
+35 điểm mốc 2D & Tọa độ chuẩn hóa mắt, miệng, mũi, cằm, trán, mép mặt & Cả 3 lớp \\
+Hand Landmarks & 21 điểm mốc bàn tay (nhánh Hybrid) & \textit{phone} (áp tai) \\
+YOLOv8n (cls 67) & Khung bao vật thể điện thoại RGB & \textit{phone} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Lý do lựa chọn biểu diễn đặc trưng:} Chỉ dùng 4 đặc trưng hình học rút gọn (\textit{Geo-LSTM}) làm mất thông tin về hình dạng khuôn mặt, độ nghiêng đầu và thay đổi nhỏ ở vùng mí mắt. Ngược lại, huấn luyện CNN-LSTM trên chuỗi ảnh RGB tốn chi phí tính toán và dễ học thuộc phông nền cabin hoặc ánh sáng riêng của từng nguồn. Vì vậy, nhóm chọn 35 điểm mốc 2D kết hợp 4 đặc trưng hình học ($D = 74$) cho Landmark-LSTM. Khi suy luận thực tế, hệ thống bổ sung nhánh luật hình học--bàn tay và YOLOv8n nhằm hỗ trợ hai tình huống khó với mô hình thuần khuôn mặt: người lái áp điện thoại sát tai nhưng nhìn thẳng, và sự khác biệt góc đặt camera ngoài thực tế.
+
+% ============================================================================
+% CHƯƠNG IV: XÂY DỰNG MÔ HÌNH NHẬN DIỆN LSTM VÀ KIẾN TRÚC SUY LUẬN HYBRID
+% ============================================================================
+\section{Xây dựng mô hình nhận diện LSTM và kiến trúc suy luận Hybrid}
+
+\subsection{Lựa chọn và thiết kế kiến trúc mô hình chuỗi}
+Trên cùng tập dữ liệu 7 nguồn, nhóm xây dựng và đối chứng bốn cấu hình mô hình chuỗi như ở Bảng~\ref{tab:model_variants}.
+
+\begin{table}[!t]
+\caption{So sánh các cấu hình mô hình chuỗi trong mã nguồn}
+\label{tab:model_variants}
+\centering
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Mô hình} & \textbf{Đầu vào} & \textbf{Vai trò} \\
+\midrule
+Geo-LSTM & $D=4$ (EAR, MAR, $\Delta\text{Yaw}, \Delta\text{Pitch}$) & Đối chứng cơ sở (baseline) \\
+Geo7-LSTM & $D=7$ (Geo + Yaw, Pitch, Roll) & Đối chứng công bằng có góc tuyệt đối \\
+\textbf{Landmark-LSTM} & $D=74$ (35 điểm mốc 2D + 4 geo) & \textbf{Mô hình phân loại chuỗi chính} \\
+CNN-LSTM & Chuỗi ảnh RGB $112\times 112$ & Tham khảo (không chọn triển khai) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Mô hình chính Landmark-LSTM}
+Tại mỗi khung hình $t$, vector đặc trưng $\mathbf{x}_t \in \mathbb{R}^{74}$ ghép 70 tọa độ chuẩn hóa của 35 điểm mốc với 4 đặc trưng hình học $[\text{EAR}, \text{MAR}, \Delta\text{Yaw}, \Delta\text{Pitch}]$. Chuỗi đầu vào $\mathbf{X} = [\mathbf{x}_1, \dots, \mathbf{x}_T] \in \mathbb{R}^{T \times 74}$ đi qua tầng LSTM một chiều 1 lớp với kích thước ẩn $H = 64$, tạo ra chuỗi trạng thái ẩn $\mathbf{H} = [\mathbf{h}_1, \dots, \mathbf{h}_T] \in \mathbb{R}^{T \times 64}$. Đặc trưng của cửa sổ được tổng hợp bằng tầng \textit{Mean Pooling} theo thời gian:
+\begin{equation}
+  \bar{\mathbf{h}} = \frac{1}{T}\sum_{t=1}^{T} \mathbf{h}_t,
+  \label{eq:mean_pool}
+\end{equation}
+sau đó qua tầng Dropout ($p = 0.3$) và tầng kết nối đầy đủ (Linear $64 \rightarrow 3$) để thu vector logit $\mathbf{z} \in \mathbb{R}^{3}$. Xác suất dự đoán cho từng lớp $i \in \{0, 1, 2\}$ được tính qua hàm Softmax:
+\begin{align}
+  P(y = i \mid \mathbf{X}) &= \frac{\exp(z_i)}{\sum_{j=0}^{2} \exp(z_j)}, \label{eq:softmax} \\
+  \hat{y} &= \arg\max_{i \in \{0,1,2\}} P(y = i \mid \mathbf{X}). \label{eq:argmax}
+\end{align}
+
+Ở cấp độ đoạn video, xác suất của đoạn là trung bình cộng các vector xác suất cửa sổ hợp lệ thuộc đoạn đó. Trong giao thức chấm mọi đoạn (\textit{all-segments evaluation}), đoạn video không tạo được cửa sổ hợp lệ nào được gán nhãn dự đoán \textit{normal}, tương ứng với việc hệ thống không phát cảnh báo.
+
+\subsubsection{Các mô hình đối chứng và tham khảo}
+\textbf{Geo-LSTM} ($D=4$) và \textbf{Geo7-LSTM} ($D=7$, bổ sung góc tuyệt đối Yaw, Pitch, Roll) dùng cùng cấu trúc LSTM(64) -- MeanPool -- Dropout(0.3) -- Linear(3) và cùng tập chia dữ liệu để đo đóng góp của 35 điểm mốc. \textbf{CNN-LSTM} (4 khối tích chập $[32, 64, 128, 256]$ nối tiếp LSTM 128 đơn vị trên ảnh RGB $112 \times 112$) được cài đặt làm phương án tham khảo nhưng \emph{không được chọn} do chi phí tính toán cao và dễ phụ thuộc nền khoang lái.
+
+\subsection{Kiến trúc suy luận Hybrid 3 nhánh cho môi trường thực tế}
+Mô hình huấn luyện trên dữ liệu công khai thường giảm độ ổn định khi gặp góc camera mới hoặc khi điện thoại bị bàn tay che khuất. Vì vậy, hệ thống suy luận được tổ chức theo kiến trúc lai ba nhánh (Hình~\ref{fig:hybrid_arch}). Toàn bộ ngưỡng nằm trong tệp cấu hình \texttt{hybrid\_thresholds.yaml} (tóm tắt tại Bảng~\ref{tab:hybrid_thresholds}) và từng nhánh có thể bật hoặc tắt độc lập. Nhóm dùng video \texttt{1213.mp4} để tinh chỉnh ngưỡng của nhánh luật mắt và đầu, còn \texttt{P1042751\_720.mp4} được giữ riêng để đánh giá. Riêng ngưỡng của luật tay sát tai đặt theo tiêu chí hình học, không tinh chỉnh trên video nào.
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.45cm and 0.65cm,
+  inp/.style={rectangle, rounded corners=3pt, draw=black!80, thick, align=center, font=\footnotesize, minimum height=0.9cm, fill=gray!10, inner sep=4pt},
+  br1/.style={rectangle, rounded corners=3pt, draw=blue!70!black, thick, align=center, font=\footnotesize, minimum width=5.0cm, minimum height=1.25cm, fill=blue!6, inner sep=4pt},
+  br2/.style={rectangle, rounded corners=3pt, draw=green!55!black, thick, align=center, font=\footnotesize, minimum width=5.0cm, minimum height=1.35cm, fill=green!6, inner sep=4pt},
+  br3/.style={rectangle, rounded corners=3pt, draw=orange!75!black, thick, align=center, font=\footnotesize, minimum width=5.0cm, minimum height=1.15cm, fill=orange!8, inner sep=4pt},
+  fuse/.style={rectangle, rounded corners=3pt, draw=red!70!black, thick, align=center, font=\footnotesize, minimum width=3.8cm, minimum height=1.85cm, fill=red!5, inner sep=5pt},
+  outbox/.style={rectangle, rounded corners=3pt, draw=black!85, thick, align=center, font=\footnotesize, minimum width=2.4cm, minimum height=1.0cm, fill=yellow!12, inner sep=4pt},
+  arr/.style={-{Stealth[length=2.1mm]}, thick, draw=black!80}
+]
+  \node[inp, minimum width=2.2cm] (in) {Video đầu vào\\(chuẩn hóa H.264)};
+
+  \node[br2, right=0.85cm of in] (b2) {\textbf{Nhánh 2: Luật Hình Học \& Tay}\\Hiệu chuẩn 5\,s (kiểm tra chất lượng)\\Mắt nhắm (EAR/eyeBlink) + Cúi đầu\\HandLandmarker: tay sát tai $\ge 1.0$\,s};
+  \node[br1, above=0.35cm of b2] (b1) {\textbf{Nhánh 1: Landmark-LSTM (3 lớp)}\\Cửa sổ trượt $T=15$ + \texttt{stats.json}\\Tắt nhánh nếu \texttt{valid\_ratio} $< 0.50$\\(tính trên 2\,s gần nhất)};
+  \node[br3, below=0.35cm of b2] (b3) {\textbf{Nhánh 3: YOLOv8n (COCO cls 67)}\\Phát hiện điện thoại (\texttt{conf} $\ge 0.35$)\\Lọc điện thoại gắn giá (gần mặt/tay)};
+
+  \node[fuse, right=0.85cm of b2] (f) {\textbf{Bộ Hợp Nhất Quyết Định}\\Ưu tiên \textit{phone}:\\YOLO $>$ LSTM+cúi đầu $>$ tay sát tai\\Ưu tiên \textit{sleepy}:\\Mắt nhắm ($\ge 0.70$) $>$ tay sát tai ($0.65$)\\Định tuyến YOLO khi \texttt{valid} $< 0.5$ (2\,s)};
+
+  \node[outbox, right=0.65cm of f] (o) {Cảnh báo HUD\\+ Log đóng góp\\từng nhánh};
+
+  \draw[arr] (in.east) -- ++(0.35,0) |- (b1.west);
+  \draw[arr] (in.east) -- (b2.west);
+  \draw[arr] (in.east) -- ++(0.35,0) |- (b3.west);
+
+  \draw[arr] (b1.east) -- ++(0.35,0) |- ($(f.west)+(0,0.5)$);
+  \draw[arr] (b2.east) -- (f.west);
+  \draw[arr] (b3.east) -- ++(0.35,0) |- ($(f.west)-(0,0.5)$);
+
+  \draw[arr] (f) -- (o);
+\end{tikzpicture}%
+}
+\caption{Kiến trúc suy luận Hybrid 3 nhánh kết hợp Landmark-LSTM, luật hình học--bàn tay có hiệu chuẩn 5 giây và YOLOv8n.}
+\label{fig:hybrid_arch}
+\end{figure*}
+
+\begin{table}[!t]
+\caption{Các ngưỡng chính của hệ thống suy luận Hybrid (\texttt{hybrid\_thresholds.yaml})}
+\label{tab:hybrid_thresholds}
+\centering
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}Xc@{}}
+\toprule
+\textbf{Nhóm} & \textbf{Tham số / điều kiện} & \textbf{Giá trị} \\
+\midrule
+Hiệu chuẩn & Cửa sổ trượt / tỷ lệ có mặt tối thiểu & $5.0$\,s / $\ge 0.60$ \\
+(5.0\,s) & Phân vị 80 $\text{EAR}_{\text{open}}$ / phân vị 20 $\text{eyeBlink}_{\text{open}}$ & $\ge 0.18$ / $\le 0.35$ \\
+ & Dự phòng $\text{EAR}_{\text{open}}$ / $\text{eyeBlink}_{\text{open}}$ / $\text{pitch}_{\text{base}}$ & $0.28$ / $0.10$ / $0.40$ \\
+\midrule
+Luật mắt & Tỷ số đóng mắt EAR (suy luận Hybrid) & $< 0.65 \times \text{EAR}_{\text{open}}$ \\
+\& đầu & Ngưỡng \texttt{eyeBlink} đóng mắt & $\ge \max(0.38, \text{base}+0.25)$ \\
+ & Ngưỡng cúi đầu $\text{pitch}_{\text{norm}} - \text{pitch}_{\text{base}}$ & $> 0.045$ \\
+ & Nhắm mắt liên tục / kết hợp cúi đầu & $\ge 1.5$\,s / $1.0$\,s + $0.6$\,s \\
+ & Thời gian mở mắt để đặt lại bộ đếm & $\ge 0.20$\,s \\
+\midrule
+Tay sát tai & Bán kính quanh điểm 234, 454 / thời gian giữ & $\le 0.30\,S_{\text{face}}$ / $\ge 1.0$\,s \\
+ & Khoảng mất tay bỏ qua / độ tin cậy \textit{phone} & $< 0.30$\,s / $0.65$ \\
+\midrule
+YOLOv8n & Độ tin cậy / thấy liên tục / giữ mượt & $\ge 0.35$ / $\ge 0.50$\,s / $1.0$\,s \\
+ & Khoảng cách tối đa tới mặt (lọc giá đỡ) & $\le 2.2\,S_{\text{face}}$ \\
+\midrule
+Hợp nhất & Định tuyến YOLO khi \texttt{valid\_ratio} (2\,s) & $< 0.50$ \\
+\& quyết & LSTM + cúi đầu cho \textit{phone} & $p_{\text{phone}}\ge 0.92$, $\ge 1.5$\,s \\
+định & Ngưỡng lớp \textit{sleepy} / \textit{phone} / \textit{normal} & $0.65$ / $0.60$ / $0.50$ \\
+\bottomrule
+\end{tabularx}
+\vspace{2pt}
+\parbox{\columnwidth}{\footnotesize Ghi chú: $S_{\text{face}} = \max(W_{\text{face}}, H_{\text{face}})$ là kích thước khung bao khuôn mặt.}
+\end{table}
+
+\subsubsection{Nhánh 1 -- Landmark-LSTM}
+Hệ thống nạp \texttt{best.pt} và \texttt{stats.json} để dự đoán $(p_{\text{normal}}, p_{\text{sleepy}}, p_{\text{phone}})$ trên cửa sổ trượt $T=15$. Khi tỷ lệ khung hình phát hiện được mặt trong 2 giây gần nhất dưới $0.50$, hệ thống tắt đóng góp của nhánh LSTM và chuyển quyền quyết định sang nhánh YOLOv8n.
+
+\subsubsection{Nhánh 2 -- Luật hình học thích nghi và tay sát tai}
+Nhánh này chạy MediaPipe FaceLandmarker và HandLandmarker mỗi 2 khung hình với ba cơ chế:
+\begin{itemize}
+  \item \textbf{Hiệu chuẩn cá nhân 5 giây:} Bộ hiệu chuẩn trượt cửa sổ $5.0$\,s (bước $1.0$\,s) cho đến khi đạt chuẩn chất lượng ở Bảng~\ref{tab:hybrid_thresholds} để đo nền cá nhân $(\text{EAR}_{\text{open}}, \text{eyeBlink}_{\text{open}}, \text{pitch}_{\text{base}})$. Nếu không cửa sổ nào đạt chuẩn, hệ thống dùng bộ giá trị dự phòng.
+  \item \textbf{Luật buồn ngủ:} Mắt tính là đóng khi vượt ngưỡng \texttt{eyeBlink} hoặc khi $\text{EAR} < 0.65 \times \text{EAR}_{\text{open}}$ (ngưỡng suy luận này tách biệt với ngưỡng $0.6$ và $0.5$ dùng khi xử lý dữ liệu ở Mục~III.C). Khác với góc Euler từ \texttt{solvePnP}, nhánh luật dùng chỉ số cúi đầu chuẩn hóa không thứ nguyên $\text{pitch}_{\text{norm}}$ tính từ tỷ số vị trí dọc mũi--mắt--cằm. Giá trị nền $\text{pitch}_{\text{base}}$ là trung vị trong cửa sổ hiệu chuẩn (ví dụ $0.267$ ở \texttt{1213.mp4}; dự phòng $0.40$).
+  \item \textbf{Luật tay sát tai:} Nhánh HandLandmarker kiểm tra xem có điểm mốc bàn tay nào nằm gần mép tai (điểm 234 hoặc 454) liên tục ít nhất $1.0$\,s hay không, qua đó phát hiện nghe điện thoại áp tai khi YOLOv8n bị che khuất.
+\end{itemize}
+
+\subsubsection{Nhánh 3 -- Phát hiện điện thoại YOLOv8n và lọc giá đỡ}
+Hệ thống chạy YOLOv8n tiền huấn luyện trên tập COCO (lớp 67 -- \textit{cell phone}, mỗi 3 khung hình). Để tránh báo nhầm điện thoại đặt cố định trên giá đỡ, bộ lọc chỉ chấp nhận hộp bao điện thoại khi nằm gần khung bàn tay hoặc trong phạm vi $2.2$ lần kích thước khuôn mặt người lái.
+
+\subsubsection{Cơ chế hợp nhất và thứ tự ưu tiên}
+Điểm lớp \textit{phone} theo thứ tự ưu tiên giảm dần: (1) YOLOv8n phát hiện điện thoại gần người lái, (2) Landmark-LSTM đạt $p_{\text{phone}} \ge 0.92$ kèm cúi đầu $\ge 1.5$\,s, và (3) luật tay sát tai ($0.65$). Mức $0.65$ thấp hơn mức kích hoạt buồn ngủ do nhắm mắt ($\ge 0.70$), nên người lái chống tay lên má nhưng nhắm mắt ngủ gật vẫn ưu tiên ra nhãn \textit{sleepy}.
+
+Điểm lớp \textit{normal} được tính theo phần bù $s_{\text{normal}} = \max\bigl(0.05,\, 1 - \max(s_{\text{sleepy}}, s_{\text{phone}})\bigr)$. Hệ thống giữ lại các lớp có điểm số đạt ngưỡng ở Bảng~\ref{tab:hybrid_thresholds} (\textit{sleepy} $\ge 0.65$, \textit{phone} $\ge 0.60$, \textit{normal} $\ge 0.50$) rồi chọn lớp có điểm cao nhất; nếu không lớp nào đạt ngưỡng, nhãn đầu ra mặc định là \textit{normal}.
+
+Cần lưu ý rằng khi nhánh luật đang bật, Landmark-LSTM không thể tự kích hoạt nhãn \textit{sleepy} mà chỉ cộng thêm tối đa $0.14$ vào độ tin cậy sau khi luật nhắm mắt đã bật. Với lớp \textit{phone}, LSTM chỉ quyết định khi $p_{\text{phone}} \ge 0.92$ kèm cúi đầu từ $1.5$\,s. Vì vậy, nhãn cuối cùng của Hybrid chủ yếu do nhánh luật và YOLOv8n quyết định.
+
+\subsection{Quy trình huấn luyện và xử lý mất cân bằng dữ liệu}
+Quy trình huấn luyện gồm sáu bước:
+\begin{enumerate}
+  \item \textbf{Kiểm tra chống rò rỉ:} Hệ thống kiểm tra bảo đảm không trùng người lái hoặc video nguồn giữa tập huấn luyện, kiểm định, kiểm thử và loại hoàn toàn \texttt{DSM\_S94}.
+  \item \textbf{Chuẩn hóa Z-score:} Tính $(\boldsymbol{\mu}, \boldsymbol{\sigma})$ duy nhất trên tập huấn luyện và lưu vào \texttt{stats.json}.
+  \item \textbf{Tạo cửa sổ trượt:} Cắt chuỗi theo cửa sổ 1 giây ($T = 15$ ở 15 FPS, $\text{stride} = 8$; đối chứng với cửa sổ 2 giây $T = 30$, $\text{stride} = 15$), dùng chính sách loại đoạn quá ngắn (\texttt{drop}) và giữ cửa sổ có tỷ lệ hợp lệ $\ge 0.5$.
+  \item \textbf{Cân bằng tập huấn luyện:} Giới hạn tối đa $300$ cửa sổ mỗi cặp nguồn--lớp và $100$ cửa sổ mỗi cặp người--lớp chỉ trên tập huấn luyện. Huấn luyện dùng \texttt{WeightedRandomSampler} theo tỷ lệ hợp lệ và hàm mất mát WCE~\eqref{eq:wce} với trọng số lớp tối đa $10$.
+  \item \textbf{Tối ưu hóa, hàm mất mát kiểm định theo đoạn và EMA:} Mô hình tối ưu bằng AdamW ($\text{lr} = 10^{-3}$, $\text{weight\_decay} = 10^{-4}$), kích thước lô $B = 64$, tối đa 50 epoch, hỗ trợ AMP, cắt gradient ở $1.0$ và giảm nửa tốc độ học sau 5 epoch không giảm mất mát kiểm định (\texttt{ReduceLROnPlateau}).
+
+  Trên tập kiểm định, nếu tính theo cửa sổ thì chỉ 3 đoạn \textit{phone} dài của nguồn VP đã chiếm khoảng một nửa giá trị mất mát. Do đó, hệ thống lấy trung bình trong từng đoạn trước khi lấy trung bình giữa các đoạn:
+  \begin{equation}
+    \mathcal{L}_{\text{val}} = \frac{\sum_{s} w_{y_s} \frac{1}{n_s}\sum_{i=1}^{n_s} \bigl(-\log p_{s,i}(y_s)\bigr)}{\sum_{s} w_{y_s}},
+    \label{eq:val_loss_seg}
+  \end{equation}
+  trong đó $n_s$ là số cửa sổ hợp lệ của đoạn $s$ và $w_{y_s}$ là trọng số lớp. Đồng thời, sau mỗi bước cập nhật, hệ thống duy trì bản trung bình động hàm mũ của trọng số (EMA)~\cite{polyak1992ema}:
+  \begin{equation}
+    \bar{\boldsymbol{\theta}}_t = \beta\,\bar{\boldsymbol{\theta}}_{t-1} + (1-\beta)\,\boldsymbol{\theta}_t, \qquad \beta = 0.99.
+    \label{eq:ema}
+  \end{equation}
+  Bản $\bar{\boldsymbol{\theta}}$ được dùng để đánh giá trên tập kiểm định và lưu thành \texttt{best.pt}, giúp giảm dao động giữa các epoch.
+  \item \textbf{Lựa chọn mô hình qua nhiều seed:} Trọng số tốt nhất (\texttt{best.pt}) được lưu theo Macro-F1 kiểm định, dừng sớm với $\texttt{patience} = 12$. Mỗi cấu hình chạy lặp trên 5 seed (42, 1, 2, 3, 4) và so sánh theo quy tắc một độ lệch chuẩn trên tập kiểm định. Ở bước cuối, mô hình có dữ liệu DSM bổ sung đạt Macro-F1 kiểm định $0.881$, thấp hơn một chút so với ngưỡng $0.890$ của quy tắc này. Nhóm vẫn chọn mô hình đó cho demo vì tỷ lệ báo nhầm trên tập kiểm định giảm từ 53\% xuống 0\%, yếu tố quan trọng hơn với hệ thống cảnh báo. Quyết định được chốt trước khi chấm tập kiểm thử.
+\end{enumerate}
+
+\subsection{Thuật toán tổng quát của hệ thống suy luận Hybrid}
+Bản cài đặt hiện tại xử lý video đã ghi theo nhiều lượt: chạy Landmark-LSTM trên toàn video, quét MediaPipe và YOLOv8n, hiệu chuẩn cá nhân, rồi mới hợp nhất và xuất video. Logic hợp nhất theo từng khung hình $t$ gồm bốn bước:
+\begin{enumerate}
+  \item \textbf{Khởi tạo:} Nạp Landmark-LSTM (\texttt{best.pt}), \texttt{stats.json}, \texttt{hybrid\_thresholds.yaml}, MediaPipe Face/Hand Landmarker và YOLOv8n.
+  \item \textbf{Hiệu chuẩn nền:} Thu thập EAR, \texttt{eyeBlink} và $\text{pitch}_{\text{norm}}$ trên cửa sổ trượt $5.0$\,s đến khi đạt chuẩn chất lượng để xác định $(\text{EAR}_{\text{open}}, \text{eyeBlink}_{\text{open}}, \text{pitch}_{\text{base}})$.
+  \item \textbf{Xử lý khung hình $t$:}
+  \begin{itemize}
+    \item Trích xuất 478 điểm mốc mặt, \texttt{eyeBlink}, độ cúi đầu và 21 điểm mốc tay (mỗi 2 khung hình); cập nhật cửa sổ $T=15$ và \texttt{valid\_ratio} trong 2 giây gần nhất.
+    \item Nếu $\texttt{valid\_ratio} \ge 0.50$ và nhánh LSTM bật: chuẩn hóa Z-score, suy luận $\mathbf{p}_{\text{LSTM}}$ và làm mượt xác suất bằng trung bình động hàm mũ ($\text{span} = 5$). Ngược lại, tắt nhánh LSTM và định tuyến sang YOLOv8n.
+    \item Chạy YOLOv8n (mỗi 3 khung hình), lọc điện thoại gắn giá đỡ theo khoảng cách tới mặt/tay và cập nhật bộ đếm giữ mượt.
+    \item Cập nhật bộ đếm nhắm mắt, cúi đầu và tay sát tai, sau đó hợp nhất ba nhánh để xuất nhãn $\hat{y}_t$, độ tin cậy và nhật ký đóng góp từng nhánh.
+  \end{itemize}
+  \item \textbf{Tổng hợp sự kiện:} Gom các khung hình bất thường liên tiếp thành từng sự kiện kèm tỷ lệ đóng góp trung bình của mỗi nhánh và vẽ cảnh báo lên video đầu ra.
+\end{enumerate}
+
+% ============================================================================
+% CHƯƠNG V: KẾT QUẢ THỰC NGHIỆM VÀ THẢO LUẬN
+% ============================================================================
+\section{Kết quả thực nghiệm và thảo luận}
+
+\subsection{Thiết lập đánh giá}
+Toàn bộ kết quả định lượng được báo cáo theo trung bình $\pm$ độ lệch chuẩn mẫu ($n-1$) qua 5 seed (42, 1, 2, 3, 4). Chỉ số chính là \textbf{Macro-F1 ở cấp độ đoạn video}, chấm trên toàn bộ các đoạn. Đoạn video không tạo được cửa sổ hợp lệ nào được tính là dự đoán \textit{normal}. Mọi mô hình ở Bảng~\ref{tab:main_results} và Bảng~\ref{tab:per_class_f1} đều được đánh giá trên cùng tập kiểm định (90 đoạn) và tập kiểm thử (93 đoạn) đã làm sạch nhãn, trên cùng một máy tính (CPU).
+
+\subsection{So sánh các mô hình}
+Bảng~\ref{tab:main_results} tổng hợp Macro-F1 trên tập kiểm định, tập kiểm thử, riêng nguồn 3MDAD và tỷ lệ báo nhầm buồn ngủ trên 55 đoạn video tỉnh táo của 2 người lái nguồn DSM (tập kiểm thử). Hai mô hình đối chứng Geo-LSTM và Geo7-LSTM dùng cùng dữ liệu mới, hàm mất mát kiểm định theo đoạn và EMA như mô hình đề xuất. Bảng~\ref{tab:per_class_f1} trình bày F1 từng lớp trên tập kiểm thử cho ba mốc phát triển của Landmark-LSTM.
+
+\begin{table*}[!t]
+\caption{So sánh Macro-F1 (chấm mọi đoạn video, 5 seed, CPU) và tỷ lệ báo nhầm buồn ngủ trên nguồn DSM}
+\label{tab:main_results}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xcccccc@{}}
+\toprule
+\textbf{Mô hình} & \textbf{Dữ liệu huấn luyện} & \textbf{Kiểm định} & \textbf{Kiểm thử} & \textbf{Kiểm thử (3MDAD)} & \textbf{Báo nhầm (kiểm thử)} \\
+\midrule
+Geo-LSTM ($D=4$), 1\,s & Mới & $0.670 \pm 0.060$ & $0.696 \pm 0.056$ & $0.504 \pm 0.084$ & $0\%$ \\
+Geo7-LSTM ($D=7$), 1\,s & Mới & $0.806 \pm 0.014$ & $0.739 \pm 0.022$ & $0.595 \pm 0.033$ & $0\%$ \\
+Landmark-LSTM, 2\,s & Gốc & $0.706 \pm 0.027$ & $0.793 \pm 0.022$ & $0.661 \pm 0.041$ & $51\% \pm 32\%$ \\
+Landmark-LSTM, 1\,s & Gốc & $\mathbf{0.907 \pm 0.017}$ & $\mathbf{0.856 \pm 0.009}$ & $\mathbf{0.666 \pm 0.034}$ & $82\% \pm 6\%$ \\
+\textbf{Landmark-LSTM, 1\,s + EMA (đề xuất)} & Mới & $0.881 \pm 0.019$ & $0.830 \pm 0.012$ & $0.642 \pm 0.039$ & $\mathbf{0\%}$ \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table}[!t]
+\caption{F1 từng lớp trên tập kiểm thử (93 đoạn video, 5 seed) của ba mốc Landmark-LSTM}
+\label{tab:per_class_f1}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}Xccc@{}}
+\toprule
+\textbf{Mô hình} & \textbf{\textit{normal}} & \textbf{\textit{sleepy}} & \textbf{\textit{phone}} \\
+\midrule
+Landmark-LSTM, 2\,s & $0.818 \pm 0.011$ & $0.760 \pm 0.053$ & $0.802 \pm 0.021$ \\
+Landmark-LSTM, 1\,s & $\mathbf{0.900 \pm 0.012}$ & $\mathbf{0.848 \pm 0.014}$ & $\mathbf{0.820 \pm 0.008}$ \\
+\textbf{Đề xuất (1\,s + EMA)} & $0.881 \pm 0.009$ & $0.802 \pm 0.010$ & $0.809 \pm 0.018$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Trên cùng dữ liệu mới và quy trình huấn luyện, Landmark-LSTM đề xuất đạt Macro-F1 kiểm thử $0.830 \pm 0.012$. Kết quả này cao hơn Geo-LSTM ($0.696 \pm 0.056$) và Geo7-LSTM ($0.739 \pm 0.022$). Khoảng chênh lệch khoảng $0.09$ điểm so với Geo7-LSTM cho thấy đặc trưng hình học rút gọn chưa giữ đủ thông tin về hình dạng khuôn mặt và vùng mắt.
+
+Trên dữ liệu gốc, cấu hình cửa sổ 1 giây đạt Macro-F1 kiểm thử $0.856 \pm 0.009$, cao hơn cấu hình cửa sổ 2 giây ($0.793 \pm 0.022$). Nguyên nhân chính là với cửa sổ 2 giây, các đoạn video DSM dài khoảng 1 giây không tạo được cửa sổ hợp lệ nên mặc định bị tính là dự đoán \textit{normal}; khi chuyển sang cửa sổ 1 giây, các đoạn này có cửa sổ hợp lệ để mô hình trực tiếp phân loại. Tuy nhiên, trên riêng 3MDAD, F1 lớp \textit{sleepy} lại giảm từ $0.652 \pm 0.094$ (cửa sổ 2 giây) xuống $0.569 \pm 0.028$ (1 giây) và $0.534 \pm 0.038$ (đề xuất), gợi ý rằng khoảng 1 giây đôi khi ngắn hơn chu kỳ nhắm mắt kéo dài.
+
+Mô hình đề xuất đạt Macro-F1 kiểm thử $0.830 \pm 0.012$ và tỷ lệ báo nhầm $0\%$ trên 55 đoạn video tỉnh táo của 2 người lái nguồn DSM. So với cấu hình gốc 2 giây ($0.793$, báo nhầm $51\% \pm 32\%$), mô hình đề xuất cải thiện cả hai chỉ số. So với cấu hình 1 giây trên dữ liệu gốc ($0.856$, báo nhầm $82\% \pm 6\%$), Macro-F1 giảm $0.026$; tuy nhiên lỗi báo nhầm buồn ngủ trên nhóm đoạn kiểm tra DSM giảm về $0\%$, phù hợp hơn với yêu cầu của hệ thống cảnh báo.
+
+Trên tập kiểm thử (93 đoạn video), mô hình đề xuất tại seed 42 phân loại đúng 77 đoạn, đạt Macro-F1 $0.824$ (\textit{normal} $0.873$, \textit{sleepy} $0.792$, \textit{phone} $0.806$, riêng 3MDAD $0.613$), như minh họa tại Hình~\ref{fig:cm_test}. Trong 16 lỗi phân loại, có 13 trường hợp liên quan đến lớp \textit{phone}. Điều này phù hợp với giới hạn của mô hình chỉ quan sát khuôn mặt khi vật thể điện thoại bị khuất.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/ma_tran_test_model_moi_s42.png}
+\caption{Ma trận nhầm lẫn trên tập kiểm thử (93 đoạn video) của mô hình đề xuất (seed 42): số lượng đoạn (trái) và tỷ lệ chuẩn hóa theo hàng (phải).}
+\label{fig:cm_test}
+\end{figure*}
+
+\subsection{Quá trình huấn luyện và chống quá khớp}
+Hình~\ref{fig:loss_ema} trình bày đường cong huấn luyện và kiểm định của mô hình đề xuất qua 5 seed. Khi áp dụng hàm mất mát kiểm định theo đoạn~\eqref{eq:val_loss_seg} và EMA~\eqref{eq:ema}, mức thay đổi trung bình của hàm mất mát kiểm định giữa hai epoch liên tiếp giảm từ $0.058$ xuống $0.013$, trong khi Macro-F1 kiểm định gần như không đổi ($0.882$ so với $0.881$). Đường cong hội tụ mượt hơn giúp kết quả ít phụ thuộc vào epoch dừng.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/loss_val_ema_final.png}
+\caption{Quá trình huấn luyện của mô hình đề xuất (hàm mất mát kiểm định theo đoạn kết hợp EMA) qua 5 seed: hàm mất mát huấn luyện và kiểm định (trái) và Macro-F1 kiểm định theo cửa sổ (phải); đường đậm là seed 42, các đường mờ là 4 seed còn lại.}
+\label{fig:loss_ema}
+\end{figure*}
+
+Tuy nhiên, hiện tượng quá khớp vẫn còn: ở seed 42, hàm mất mát kiểm định đạt đáy $0.365$ tại epoch 20 rồi tăng lên $0.484$ vào lúc dừng sớm. Nhóm đã thử thêm nhiều biện pháp điều chuẩn trên tập kiểm định gồm tăng cường dữ liệu chuỗi, tăng Dropout lên $0.5$ kèm weight decay $0.01$, dừng sớm theo hàm mất mát kiểm định, giảm kích thước ẩn xuống $32$ và hạ tốc độ học xuống $3\times 10^{-4}$. Không phương án nào cải thiện rõ Macro-F1 so với cấu hình giữ nguyên.
+
+\subsection{Độ ổn định theo người lái}
+Trên dữ liệu gốc, kiểm định chéo 5 phần độc lập theo người lái đạt Macro-F1 $0.803 \pm 0.077$ với cửa sổ 1 giây, cao hơn mức $0.673 \pm 0.054$ của cửa sổ 2 giây (chưa chạy kiểm định chéo cho mô hình đề xuất). Độ lệch chuẩn lớn ($\pm 0.077$) cho thấy hiệu năng vẫn phụ thuộc đáng kể vào nhóm người lái được tách riêng ở mỗi lần kiểm định.
+
+\subsection{Hiện tượng học đường tắt theo nguồn dữ liệu}
+Trên dữ liệu gốc, bộ phân loại tuyến tính Logistic Regression (dùng trung bình và độ lệch chuẩn của đặc trưng đầu vào) dự đoán đúng nguồn video với độ chính xác $96.2\%$, so với $36.0\%$ khi luôn đoán nguồn đông nhất. Khi thử tổng quát hóa chéo nguồn bằng cùng bộ phân loại tuyến tính, huấn luyện trên 3MDAD rồi kiểm thử trên DriverMVT chỉ đạt Macro-F1 $0.023$, còn chiều ngược lại đạt $0.162$.
+
+Kết quả của LSTM trên tập kiểm thử cũng phản ánh hiện tượng này: ở 3MDAD (nguồn duy nhất phải phân biệt đủ ba lớp), mô hình đề xuất chỉ đạt $0.642 \pm 0.039$, thấp hơn nhiều so với mức $0.830$ trên toàn tập (nơi các nguồn đơn lớp thường đạt gần $1.000$). Điểm tổng thể vì vậy chịu ảnh hưởng một phần từ sự trùng lặp giữa nguồn video và nhãn. Việc bổ sung 101 đoạn video \textit{normal} cho DSM giúp giảm bớt một trường hợp học đường tắt cụ thể, nhưng các nguồn đơn lớp còn lại chưa được xử lý.
+
+\subsection{Kết quả hệ thống Hybrid trên video thực tế}
+Bảng~\ref{tab:hybrid_demo} tóm tắt kết quả chạy thử hệ thống Hybrid trên hai video thực tế với seed 42 của mô hình trước (1 giây, dữ liệu gốc) và mô hình đề xuất (1 giây + EMA, dữ liệu mới) mà không chỉnh lại ngưỡng.
+
+\begin{table}[!t]
+\caption{Kết quả chạy thử hệ thống Hybrid trên hai video thực tế (seed 42)}
+\label{tab:hybrid_demo}
+\centering
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{2.75cm}>{\raggedright\arraybackslash}X>{\centering\arraybackslash}p{1.55cm}@{}}
+\toprule
+\textbf{Video} & \textbf{Đầu ra Hybrid} & \textbf{LSTM riêng báo \textit{sleepy}} \\
+\midrule
+\texttt{1213.mp4} (74\,s) & \textit{phone} khoảng 13--40\,s; \textit{sleepy} ngắn quanh 40, 53, 61, 63\,s & $95\% \rightarrow 37\%$ \\
+\texttt{P1042751\_720.mp4}\newline (129\,s) & \textit{sleepy} ngắn quanh 34, 45, 67\,s; còn lại gần như toàn \textit{normal} & $94\% \rightarrow 12\%$ \\
+\bottomrule
+\end{tabularx}
+\vspace{2pt}
+\parbox{\columnwidth}{\footnotesize Ghi chú: Cột phải là tỷ lệ thời lượng LSTM chạy độc lập dự đoán \textit{sleepy} (mô hình trước $\rightarrow$ mô hình đề xuất).}
+\end{table}
+
+Trên video \texttt{1213.mp4}, luật tay sát tai duy trì nhãn \textit{phone} trong phần lớn đoạn nghe điện thoại (khoảng giây 13--40), trong khi YOLOv8n chỉ phát hiện điện thoại ở hai khoảng ngắn (giây 29--31 và 34--37). Khi thay mô hình LSTM trước bằng mô hình đề xuất, tỷ lệ thời gian LSTM chạy độc lập báo \textit{sleepy} giảm từ $95\%$ xuống $37\%$ trên \texttt{1213.mp4} và từ $94\%$ xuống $12\%$ trên \texttt{P1042751\_720.mp4}. Tuy nhiên, nhãn đầu ra cuối cùng của Hybrid không thay đổi ở khung hình nào. Kết quả này cho thấy trên hai video thử nghiệm, quyết định cuối của Hybrid chủ yếu đến từ nhánh luật và YOLOv8n. Vì \texttt{1213.mp4} được dùng để chỉnh ngưỡng mắt/đầu và cả hai video chưa có nhãn chuẩn từng khung hình, kết quả ở Bảng~\ref{tab:hybrid_demo} chỉ mang tính minh họa định tính.
+
+\subsection{Hạn chế còn tồn tại}
+Các kết quả thực nghiệm trên cần được diễn giải cùng bảy hạn chế sau:
+\begin{enumerate}
+  \item Tập kiểm định và tập kiểm thử còn nhỏ, mỗi tập chỉ gồm 25 người lái độc lập (trong đó tập kiểm định chỉ có 7 người lái nguồn 3MDAD).
+  \item Tỷ lệ báo nhầm $0\%$ được đo trên 55 đoạn video tỉnh táo của 2 người lái DSM, chọn bằng cùng tiêu chí ``mắt mở rõ'' với các đoạn \textit{normal} bổ sung vào tập huấn luyện nên có thể lạc quan hơn so với tình huống người lái nheo mắt hoặc nhìn xuống.
+  \item Nhãn của 165 đoạn video NITYMED bổ sung được gán tự động theo EAR và chưa kiểm tra thủ công toàn bộ; việc rà soát lỗi nhãn cũng mới thực hiện ở nguồn DSM.
+  \item Tập kiểm thử đã được dùng để báo cáo các cấu hình trước đó nên không còn hoàn toàn mới.
+  \item F1 lớp \textit{sleepy} trên nguồn 3MDAD của mô hình đề xuất chỉ đạt $0.534$, thấp hơn cấu hình cửa sổ 2 giây ($0.652$).
+  \item Luật tay sát tai có thể báo nhầm \textit{phone} khi người lái chống tay lên má trong lúc mắt mở, và mới được thử trên một video thực tế.
+  \item Tốc độ xử lý thực tế (FPS) của hệ thống chưa được đo định lượng trên phần cứng đích.
+\end{enumerate}
+
+% ============================================================================
+% CHƯƠNG VI: KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
+% ============================================================================
+\section{Kết luận và hướng phát triển}
+
+\subsection{Kết luận}
+Nhóm đã xây dựng và đánh giá hệ thống nhận diện ba trạng thái người lái (\textit{normal}, \textit{sleepy}, \textit{phone}) từ chuỗi 35 điểm mốc khuôn mặt 2D chuẩn hóa kết hợp đặc trưng hình học. Toàn bộ quy trình tuân thủ đồng bộ 15 FPS, chia tập độc lập theo người lái, chống rò rỉ dữ liệu và đánh giá qua 5 seed.
+
+Trên tập kiểm thử gồm 25 người lái độc lập, mô hình Landmark-LSTM đề xuất (cửa sổ 1 giây, hàm mất mát kiểm định theo đoạn và EMA) đạt Macro-F1 $0.830 \pm 0.012$, cao hơn các mô hình chỉ dùng đặc trưng hình học và cấu hình cửa sổ 2 giây ban đầu. Việc rà soát nhãn và bổ sung dữ liệu người lái tỉnh táo cho nguồn DSM giúp giảm mạnh lỗi báo nhầm buồn ngủ trên nhóm đoạn kiểm tra DSM, tuy nhiên đi kèm mức giảm nhẹ Macro-F1 so với cấu hình 1 giây trên dữ liệu gốc. Ở tầng suy luận thực tế, kiến trúc Hybrid ba nhánh bổ sung khả năng phát hiện nghe điện thoại áp tai bằng MediaPipe HandLandmarker trong những khoảng thời gian mà YOLOv8n bỏ sót.
+
+\subsection{Hướng phát triển}
+Về dữ liệu và đánh giá, cần thu thập hoặc bổ sung các bộ dữ liệu có đủ cả ba lớp trong cùng một nguồn camera (kể cả cảnh ban đêm của 3MDAD và bộ NTHU-DDD đầy đủ) để giảm hiện tượng học đường tắt. Nhóm cũng cần kiểm tra thủ công toàn bộ 165 đoạn video NITYMED gán nhãn tự động, mở rộng rà soát lỗi nhãn sang các nguồn khác và chạy kiểm định chéo 5 phần theo người lái cho mô hình đề xuất.
+
+Về hệ thống Hybrid và triển khai, cần gán nhãn chuẩn từng khung hình cho tập video thực tế (tách riêng video chỉnh ngưỡng và video đánh giá) để đo định lượng Precision, Recall và số báo nhầm theo phút. Ngoài ra, cần nghiên cứu cơ chế hợp nhất trọng số động nhằm tăng vai trò của Landmark-LSTM trong quyết định cuối, đồng thời chuyển suy luận sang chế độ trực tuyến một lượt và đo tốc độ xử lý (FPS) trên thiết bị biên.
+
+% ============================================================================
+% TÀI LIỆU THAM KHẢO (ĐỊNH DẠNG IEEE)
+% ============================================================================
+\begin{thebibliography}{12}
+
+\bibitem{hochreiter1997lstm}
+S. Hochreiter and J. Schmidhuber, ``Long short-term memory,'' \textit{Neural Computation}, vol. 9, no. 8, pp. 1735--1780, Nov. 1997.
+
+\bibitem{lugaresi2019mediapipe}
+C. Lugaresi, J. Tang, H. Nash, C. McClanahan, E. Uboweja, M. Hays, F. Zhang, C.-L. Chang, M. G. Yong, J. Lee, W.-T. Chang, W. Hua, M. Georg, and M. Grundmann, ``MediaPipe: A framework for building perception pipelines,'' \textit{arXiv preprint arXiv:1906.08172}, 2019.
+
+\bibitem{jocher2023yolov8}
+G. Jocher, A. Chaurasia, and J. Qiu, ``Ultralytics YOLOv8,'' 2023. [Online]. Available: \url{https://github.com/ultralytics/ultralytics}
+
+\bibitem{lin2017focal}
+T.-Y. Lin, P. Goyal, R. Girshick, K. He, and P. Doll{\'a}r, ``Focal loss for dense object detection,'' in \textit{Proc. IEEE Int. Conf. Computer Vision (ICCV)}, Venice, Italy, Oct. 2017, pp. 2980--2988.
+
+\bibitem{loshchilov2019adamw}
+I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \textit{Proc. Int. Conf. Learning Representations (ICLR)}, New Orleans, LA, USA, May 2019.
+
+\bibitem{soukupova2016ear}
+T. Soukupov{\'a} and J. {\v{C}}ech, ``Real-time eye blink detection using facial landmarks,'' in \textit{Proc. 21st Computer Vision Winter Workshop (CVWW)}, Rimske Toplice, Slovenia, Feb. 2016, pp. 1--8.
+
+\bibitem{jegham20203mdad}
+I. Jegham, A. B. Khalifa, I. Alouani, and M. A. Mahjoub, ``A novel public dataset for multimodal multiview and multispectral driver distraction analysis: 3MDAD,'' \textit{Signal Processing: Image Communication}, vol. 88, p. 115960, Oct. 2020.
+
+\bibitem{othman2022drivermvt}
+W. Othman, A. Kashevnik, A. Ali, and N. Shilov, ``DriverMVT: In-cabin dataset for driver monitoring including video and vehicle telemetry information,'' \textit{Data}, vol. 7, no. 5, p. 62, 2022, doi: 10.3390/data7050062.
+
+\bibitem{petrellis2022nitymed}
+N. Petrellis, N. Voros, C. Antonopoulos, G. Keramidas, P. Christakos, and P. Mousouliotis, ``NITYMED,'' Kaggle, 2022, doi: 10.34740/KAGGLE/DSV/3921886.
+
+\bibitem{abtahi2014yawdd}
+S. Abtahi, M. Omidyeganeh, S. Shirmohammadi, and B. Hariri, ``YawDD: A yawning detection dataset,'' in \textit{Proc. 5th ACM Multimedia Systems Conf. (MMSys)}, Singapore, Mar. 2014, pp. 24--28.
+
+\bibitem{weng2016nthuddd}
+C.-H. Weng, Y.-H. Lai, and S.-H. Lai, ``Driver drowsiness detection via a hierarchical temporal deep belief network,'' in \textit{Proc. Asian Conf. Computer Vision (ACCV) Workshops}, Taipei, Taiwan, Nov. 2016, pp. 117--133.
+
+\bibitem{polyak1992ema}
+B. T. Polyak and A. B. Juditsky, ``Acceleration of stochastic approximation by averaging,'' \textit{SIAM J. Control Optim.}, vol. 30, no. 4, pp. 838--855, 1992, doi: 10.1137/0330046.
+
+\end{thebibliography}
+
+\end{document}
