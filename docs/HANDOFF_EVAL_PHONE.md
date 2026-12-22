@@ -1,0 +1,286 @@
+# Handoff: đánh giá lại Landmark-LSTM 3 lớp và luật phone áp tai
+
+Nhánh `improve/eval-and-phone` (tách từ `fix/all-code-v2`). Tài liệu này phục vụ viết báo cáo và làm slide: đã sửa gì, kết quả thật là bao nhiêu, nên trình bày thế nào, còn thiếu gì.
+
+Mọi số liệu dưới đây là kết quả train thật trên bộ 7 nguồn (CPU, ngày 21–22/12/2026). Định dạng `mean ± std` là trung bình và độ lệch chuẩn mẫu (n−1) qua 5 lần chạy. Báo cáo JSON gốc: `<DATA>/experiments/*.json` (không nằm trong git).
+
+---
+
+## 1. Tóm tắt một trang (dùng cho slide mở đầu / kết luận)
+
+- **Cấu hình chọn theo val:** Landmark-LSTM, **window 1 giây** (15 frame ở 15 FPS, stride 8). Không chọn theo test.
+- **Kết quả chính (test, chấm mọi segment, 5 seed): macro-F1 = 0.860 ± 0.008.**
+- **CV 5-fold theo người (169 người): macro-F1 = 0.803 ± 0.077.**
+- **Riêng 3MDAD** (nguồn duy nhất đủ 3 lớp trong val/test): **0.667 ± 0.034**. Đây là con số gần năng lực thật nhất.
+- **Hạn chế lớn nhất:** model có dấu hiệu học "nguồn dữ liệu" thay vì hành vi. Bộ phân loại tuyến tính đoán đúng nguồn **96%** (đoán nguồn đông nhất chỉ đúng 36%), vì phần lớn các nguồn chỉ có 1 lớp.
+- **Các cách chống overfit (dừng theo val loss, dropout 0.5, weight decay) không cải thiện** so với cấu hình gốc.
+- **Hybrid:** thêm luật "tay sát tai/má liên tục ≥ 1 giây" → phone, cho trường hợp YOLO không thấy điện thoại. **Chưa kiểm chứng trên video thật.**
+
+> Các số cũ (Test Seg F1 91.56%, 0.858…) **không dùng** trong báo cáo: chúng được đo trước khi sửa pipeline hoặc bỏ qua các segment không chấm được (xem mục 4.1).
+
+---
+
+## 2. Dữ liệu và giao thức đánh giá
+
+### 2.1 Dữ liệu sau khi chuẩn bị
+
+791 segment, 169 người, 15 FPS (`prepare_7sources.py` → `make_npz_v2.py`). Người `DSM_S94` (video demo `P1042751_720.mp4`) bị loại hoàn toàn (11 segment).
+
+| Nguồn | normal | sleepy | phone | Ghi chú |
+|---|---|---|---|---|
+| 3MDAD | 50 | 50 | 180 | **duy nhất đủ 3 lớp ở val/test** |
+| DriverMVT | 95 | 23 | 30 | đủ 3 lớp nhưng chỉ 2 người, toàn bộ ở train |
+| DSM | 0 | 149 | 0 | clip rất ngắn: phần lớn chỉ 1 giây (15 frame) |
+| YawDD | 180 | 0 | 0 | |
+| VP | 0 | 0 | 26 | |
+| NTHU_DDD | 8 | 0 | 0 | |
+
+**Lớp và nguồn trùng nhau gần như hoàn toàn** (YawDD = normal, DSM = sleepy, VP = phone). Đây là gốc của vấn đề "học theo nguồn" ở mục 5.2.
+
+### 2.2 Split
+
+- Split chuẩn: `configs/subject_video_split_map.csv`, chia theo người: **119 train / 25 val / 25 test**. Không sửa trong nhánh này.
+- **Chọn cấu hình chỉ dựa trên val** (`select_best_by_val`). Test chỉ để báo cáo.
+- `train()` có thêm `eval_test: false` để các run dùng cho việc chọn không tự chấm test.
+
+### 2.3 Hai cách chấm (quan trọng khi đọc số)
+
+| Cách chấm | Ý nghĩa | Dùng khi nào |
+|---|---|---|
+| **Segment có window** | Chỉ chấm segment có ít nhất 1 window hợp lệ | Cách cũ của repo. Bỏ qua clip ngắn hoặc clip mất mặt quá nhiều |
+| **Mọi segment** | Chấm tất cả; segment không có window = model báo **normal** (không có window thì hệ thống không cảnh báo) | **Cách chính trong báo cáo**. Bắt buộc khi so hai cỡ window, vì chúng chấm được hai tập segment khác nhau |
+
+---
+
+## 3. Đã làm gì (theo commit)
+
+| # | Commit | Nội dung |
+|---|---|---|
+| 6 | `ec07b39` | Log số segment train/val/test **không có window hợp lệ, theo lớp** (`segments_without_window`, cũng ghi vào kết quả `dbm.evaluate`) |
+| 1 | `10aee0c` | `scripts/run_experiments_3class.py seeds`: train lại `landmark_3lop_v1_bigdata` với 5 seed (42, 1, 2, 3, 4) trên cùng split, báo mean±std val/test, F1 từng lớp |
+| 2 | `ebefcc8`, `37642d7` | Chế độ `cv`: 5-fold theo người, stratified theo lớp, loại `DSM_S94`. Mỗi fold tách ~1/8 số người trong 4 phần train làm val để chọn epoch, nên phần giữ lại không bị nhìn trước. `37642d7` sửa cách chia: stratify theo **tập lớp của từng người** thay vì theo segment (cách cũ cho fold 15–44 người vì 2 người DriverMVT chiếm 148/791 segment) |
+| 3 | `d25aa7a` | `early_stopping_metric: val_loss` (cả dừng sớm lẫn `best.pt` theo val loss). Chế độ `reg`: so 6 cấu hình × 5 seed, chọn theo mean val, không chấm test, ghi bảng `reg.md` |
+| 4 | `243d687` | F1 theo nguồn trong báo cáo `seeds`/`cv`. Sửa `measure_source_shortcut.py` bị crash khi nguồn train chỉ có 1 lớp |
+| 5 | `1c10cb0` | Hybrid: MediaPipe HandLandmarker trong `scripts/infer_hybrid_demo.py`, truyền `hand_boxes` vào `is_phone_near_driver()`, luật tay sát tai/má ≥ 1.0 s → phone. Ngưỡng ở `hand_near_ear` trong `configs/hybrid_thresholds.yaml` |
+| – | `08dd9b9` | Thêm cấu hình **window 1 giây** (`win15`) vào `reg`; `reg` chọn theo macro-F1 **mọi segment** |
+| – | `fab180c` | Run đã train xong với cùng cấu hình thì bỏ qua → chạy lại tiếp từ chỗ bị ngắt |
+| – | `20db027` | README: lệnh chạy các thí nghiệm mới |
+
+Toàn bộ pytest qua hết (189 + 2 test MediaPipe).
+
+---
+
+## 4. Kết quả
+
+### 4.1 Cấu hình gốc (window 2 giây): vì sao số cũ đẹp hơn thực tế
+
+5 seed, cấu hình `landmark_3lop_v1_bigdata`:
+
+| | Val | Test |
+|---|---|---|
+| Macro-F1, segment có window | 0.853 ± 0.034 | 0.858 ± 0.024 |
+| **Macro-F1, mọi segment** | **0.643 ± 0.025** | **0.776 ± 0.021** |
+| F1 sleepy, mọi segment | 0.422 ± 0.017 | 0.728 ± 0.050 |
+| Segment sleepy không có window | **23/35** | 6/26 |
+
+Nguyên nhân: window cần 30 frame (2 giây) nhưng **clip DSM chỉ dài 1 giây** (15 frame) nên bị loại khỏi phép chấm. Ở val, chỉ 12/35 segment sleepy thực sự được chấm.
+
+**Slide gợi ý:** "0.858 → 0.776 khi tính cả các clip model không xem được".
+
+### 4.2 So sánh cấu hình (chọn theo val, chấm mọi segment)
+
+5 seed mỗi cấu hình, chỉ số liệu val (`reg.md`):
+
+| Cấu hình | Val macro-F1 (mọi segment) | F1 sleepy | Val macro-F1 (có window) | Val loss | Epoch tốt nhất |
+|---|---|---|---|---|---|
+| Gốc (dừng theo val macro-F1) | 0.641 ± 0.017 | 0.411 ± 0.040 | 0.848 ± 0.031 | 0.396 ± 0.055 | 16.6 ± 9.2 |
+| Dừng theo val loss | 0.630 ± 0.019 | 0.377 ± 0.021 | 0.831 ± 0.027 | 0.330 ± 0.028 | 11.4 ± 5.2 |
+| + dropout 0.5 | 0.621 ± 0.020 | 0.388 ± 0.026 | 0.819 ± 0.034 | 0.333 ± 0.044 | 8.2 ± 3.6 |
+| + weight decay 0.01 | 0.627 ± 0.025 | 0.390 ± 0.035 | 0.825 ± 0.036 | 0.322 ± 0.040 | 10.8 ± 5.6 |
+| + weight decay 0.1 | 0.602 ± 0.023 | 0.379 ± 0.017 | 0.793 ± 0.029 | 0.370 ± 0.108 | 7.8 ± 4.6 |
+| + dropout 0.5 và weight decay 0.1 | 0.629 ± 0.021 | 0.394 ± 0.020 | 0.827 ± 0.034 | 0.335 ± 0.047 | 9.6 ± 6.5 |
+| **Window 1 giây (được chọn)** | **0.909 ± 0.022** | **0.927 ± 0.018** | **0.927 ± 0.023** | 0.389 ± 0.083 | 22.2 ± 9.0 |
+
+Đọc bảng:
+- Dừng theo val loss giảm được val loss (0.40 → 0.32–0.33), dừng sớm hơn (~11 so với ~17 epoch), nhưng **không tăng F1**. Chênh lệch giữa các cấu hình chống overfit nằm trong khoảng dao động giữa các seed.
+- Cấu hình gốc có lợi thế sẵn: `best.pt` của nó được chọn theo chính val macro-F1.
+- Window 1 giây hơn rõ rệt, kể cả khi chỉ tính segment có window (0.927 so với 0.848).
+
+Cấu hình gốc chạy lại ngày 22/12 lệch ~0.005 so với ngày 21/12 (số luồng CPU khác nhau), nhỏ hơn độ dao động giữa các seed.
+
+### 4.3 Cấu hình được chọn: window 1 giây
+
+**Test, 5 seed:**
+
+| | Window 2 giây (gốc) | **Window 1 giây** |
+|---|---|---|
+| **Macro-F1, mọi segment** | 0.776 ± 0.021 | **0.860 ± 0.008** |
+| F1 normal | 0.797 ± 0.011 | 0.900 ± 0.012 |
+| F1 sleepy | 0.728 ± 0.050 | 0.859 ± 0.013 |
+| F1 phone | 0.802 ± 0.021 | 0.820 ± 0.008 |
+| Macro-F1, segment có window | 0.858 ± 0.024 | 0.877 ± 0.008 |
+| Segment không có window (sleepy / phone) | 6/26, 3/34 | 0/26, 2/34 |
+
+Macro-F1 từng seed (window 1 giây, mọi segment có window): 0.889, 0.879, 0.870, 0.869, 0.880.
+
+**CV 5-fold theo người** (mỗi fold 33–34 người được giữ lại, 17 người val, 118–119 người train):
+
+| | Window 2 giây | **Window 1 giây** |
+|---|---|---|
+| **Macro-F1, mọi segment** | 0.673 ± 0.054 | **0.803 ± 0.077** |
+| F1 normal | 0.747 ± 0.055 | 0.885 ± 0.107 |
+| F1 sleepy | 0.544 ± 0.091 | 0.795 ± 0.078 |
+| F1 phone | 0.729 ± 0.063 | 0.730 ± 0.097 |
+| Macro-F1, segment có window | 0.806 ± 0.047 | 0.815 ± 0.067 |
+
+CV dùng toàn bộ 169 người (có cả người của tập test chuẩn), nên **chỉ dùng để báo độ ổn định, không dùng để chọn cấu hình**.
+
+### 4.4 F1 theo nguồn
+
+Với nguồn chỉ có 1 lớp, F1 thực chất chỉ phản ánh recall (không thể có false positive từ lớp khác trong cùng nguồn), nên nguồn 1 lớp gần như luôn đạt điểm cao.
+
+**Test, 5 seed, window 1 giây** (số segment: normal/sleepy/phone):
+
+| Nguồn | Segment | Macro-F1 (các lớp có mặt) | normal | sleepy | phone |
+|---|---|---|---|---|---|
+| **3MDAD** | 7/7/26 | **0.667 ± 0.034** | 0.618 ± 0.074 | **0.569 ± 0.028** | 0.813 ± 0.012 |
+| DSM | –/19/– | 0.995 ± 0.012 | – | 0.995 | – |
+| YawDD | 26/–/– | 0.996 ± 0.009 | 0.996 | – | – |
+| VP | –/–/6 | 1.000 | – | – | 1.000 |
+| NTHU_DDD | 2/–/– | 1.000 | 1.000 | – | – |
+
+So với window 2 giây, 3MDAD trên test gần như không đổi (0.661 ± 0.041 → 0.667 ± 0.034), còn **F1 sleepy của 3MDAD giảm** (0.652 → 0.569). Trên val, 3MDAD tăng mạnh (0.711 → 0.845), nhưng val chỉ có 7 người 3MDAD.
+
+**CV gộp 5 fold** (mỗi segment được chấm đúng 1 lần):
+
+| Nguồn | Segment | Window 2 giây | Window 1 giây | Ghi chú |
+|---|---|---|---|---|
+| **3MDAD** | 264 / 274 | 0.690 | **0.723** | normal 0.73, sleepy 0.63, phone 0.81 (1 giây) |
+| **DriverMVT** | 122 / 145 | 0.477 | **0.388** | **sleepy chỉ 0.04**, phone 0.32 |
+| DSM | 61 / 149 | 0.975 | 0.993 | chỉ có sleepy |
+| YawDD | 180 | 0.992 | 0.994 | chỉ có normal |
+| VP | 21 | 0.950 | 0.976 | chỉ có phone |
+| NTHU_DDD | 8 | 1.000 | 1.000 | chỉ có normal |
+
+DriverMVT là nguồn đủ 3 lớp thứ hai; model gần như không nhận ra sleepy ở đó khi người đó không có trong train. Đây là bằng chứng mạnh cho mục 5.2.
+
+---
+
+## 5. Phân tích (dùng cho phần thảo luận)
+
+### 5.1 Vì sao window 1 giây tăng điểm
+
+- Phần lớn mức tăng đến từ việc **chấm được thêm clip DSM 1 giây** (val: 22 segment sleepy, test: 6). DSM chỉ có sleepy, nên đoán đúng chúng không chứng minh model nhận biết buồn ngủ tốt hơn.
+- Trên 3MDAD, nơi model phải phân biệt cả 3 lớp, test gần như không đổi và **sleepy giảm**: 1 giây có thể quá ngắn để thấy dấu hiệu buồn ngủ (chớp chậm, nhắm lâu).
+- Vẫn chọn window 1 giây vì đó là kết quả trên val. Quay lại chọn 2 giây sau khi thấy test 3MDAD sleepy tốt hơn sẽ là chọn cấu hình bằng test.
+
+### 5.2 Học theo nguồn (source shortcut)
+
+`scripts/measure_source_shortcut.py`, feature `landmark_lstm`, LogisticRegression trên mean+std của mỗi window:
+
+| Đo | Kết quả |
+|---|---|
+| Đoán nguồn từ feature (train → test) | **accuracy 0.962**, macro-F1 0.776 |
+| Mức đoán nguồn đông nhất | 0.360 |
+| Train 3MDAD → test DriverMVT (phân loại hành vi) | accuracy **0.025**, macro-F1 0.023 |
+| Train DriverMVT → test 3MDAD | accuracy 0.160, macro-F1 0.162 |
+
+Ý nghĩa: feature mang dấu vết nguồn rất rõ (góc quay, độ phân giải, cách cắt clip…). Vì mỗi nguồn gần như chỉ có 1 lớp, model có thể đạt điểm cao bằng cách nhận ra nguồn. Hành vi học được trên nguồn này không chuyển sang nguồn khác.
+
+Lưu ý: phép đo chuyển nguồn dùng bộ phân loại tuyến tính đơn giản, không phải LSTM; nên trình bày là "dấu hiệu", không phải kết luận chắc chắn về LSTM.
+
+**Không sửa được bằng code:** cân bằng hay chuẩn hóa theo nguồn sẽ xóa luôn tín hiệu của lớp vì hai thứ trùng nhau. Cần thêm dữ liệu: clip normal của DSM, sleepy/phone của YawDD, hoặc thêm người quay đủ 3 lớp như 3MDAD.
+
+### 5.3 Overfit
+
+Learning curve cho thấy val loss tăng sau epoch ~15. Dừng theo val loss xử lý được việc này (val loss tốt nhất 0.33 so với 0.40) nhưng không cải thiện F1. Kết luận: overfit theo loss không phải nút thắt chính; nút thắt là clip ngắn (5.1) và học theo nguồn (5.2).
+
+---
+
+## 6. Hybrid: luật phone áp tai
+
+**Vấn đề:** khi tài xế áp điện thoại vào tai, YOLO thường không thấy điện thoại, LSTM báo normal → Hybrid bỏ sót.
+
+**Giải pháp** (`src/dbm/hybrid.py`, `scripts/infer_hybrid_demo.py`):
+1. MediaPipe HandLandmarker (tối đa 2 tay) chạy cùng nhịp với FaceLandmarker (mỗi 2 frame).
+2. Tay "sát tai/má" nếu một điểm landmark bất kỳ của tay cách điểm 234 hoặc 454 của mặt (mép mặt, trước tai) không quá `0.30 × max(rộng, cao)` của khung mặt (`is_hand_near_ear`).
+3. Đếm thời gian liên tục; mất tay < 0.3 s thì bỏ qua (`update_hold`).
+4. Đủ ≥ 1.0 s → phone, độ tin cậy 0.65, lý do `rules:hand_near_ear`.
+5. Hộp tay cũng được truyền vào `is_phone_near_driver()` có sẵn.
+
+**Thứ tự ưu tiên:** YOLO thấy điện thoại > LSTM + cúi đầu > tay sát tai. Độ tin cậy 0.65 thấp hơn luật mắt nhắm (≥ 0.70), nên **chống tay lên má mà mắt nhắm vẫn ra sleepy**.
+
+**Ngưỡng** (`configs/hybrid_thresholds.yaml`, mục `hand_near_ear`): đặt theo hình học, **không chỉnh trên video nào**, đặc biệt không trên `1213.mp4` và `P1042751_720.mp4`.
+
+| Khóa | Giá trị | Ý nghĩa |
+|---|---|---|
+| `min_detection_confidence` | 0.5 | mặc định của MediaPipe |
+| `max_distance_ratio` | 0.30 | khoảng cách tay–tai tối đa, theo cỡ mặt |
+| `min_hold_sec` | 1.0 | thời gian liên tục tối thiểu |
+| `gap_reset_sec` | 0.30 | cho phép mất tay ngắn |
+| `phone_conf` | 0.65 | độ tin cậy khi luật bật |
+
+**Hạn chế đã biết:** chống tay lên má với mắt mở cũng bị báo phone. **Chưa chạy với model HandLandmarker thật và video thật.** Mới chạy trọn script với detector giả (tay đặt sát tai trong 2 giây → sự kiện phone 1.3 giây, đúng lý do `rules:hand_near_ear`).
+
+**Slide gợi ý:** sơ đồ 3 nhánh (LSTM / luật mắt–đầu–tay / YOLO), nhánh luật có thêm ô "tay sát tai ≥ 1 s".
+
+---
+
+## 7. Gợi ý cấu trúc slide
+
+1. **Bài toán:** 3 lớp normal / sleepy / phone, 7 nguồn, 169 người.
+2. **Pipeline:** MediaPipe Face Landmarker → feature (landmark, EAR, MAR, yaw/pitch) → Landmark-LSTM; Hybrid thêm luật mắt/đầu/tay và YOLOv8n.
+3. **Dữ liệu:** bảng 2.1; nhấn mạnh lớp trùng nguồn và clip DSM 1 giây.
+4. **Giao thức:** chia theo người, chọn theo val, test chỉ để báo cáo, 5 seed, CV 5-fold.
+5. **Phát hiện 1: số cũ quá lạc quan** (0.858 → 0.776 khi chấm mọi segment).
+6. **Chống overfit:** bảng 4.2, kết luận không giúp.
+7. **Window 1 giây:** test 0.860 ± 0.008, CV 0.803 ± 0.077.
+8. **Phát hiện 2: học theo nguồn:** 96% đoán đúng nguồn; 3MDAD chỉ 0.667; DriverMVT sleepy 0.04.
+9. **Hybrid: phone áp tai:** cơ chế, thứ tự ưu tiên, hạn chế.
+10. **Hạn chế và hướng phát triển:** mục 8.
+
+Biểu đồ nên có: cột macro-F1 (mọi segment) cho 2 giây và 1 giây, có thanh lỗi ±std; cột F1 theo nguồn tách nguồn 1 lớp và nguồn 3 lớp; ma trận nhầm lẫn trên 3MDAD.
+
+---
+
+## 8. Hạn chế và việc còn lại
+
+| Việc | Trạng thái |
+|---|---|
+| Kiểm chứng luật phone áp tai với HandLandmarker thật | Chưa làm: cần video có cảnh áp điện thoại vào tai (không phải 2 video demo) và model `hand_landmarker.task` |
+| Checkpoint window 1 giây cho demo Hybrid | Chưa có trên Drive. Demo đọc `MyDrive/Driver_Finetune/landmark_3lop_v1_bigdata/best.pt`; cần chép `landmark_3lop_v1_bigdata_win15_s42/best.pt` vào chỗ đó |
+| Giảm học theo nguồn | Cần thêm dữ liệu đủ 3 lớp cho mỗi nguồn |
+| Aspect ratio các nguồn | Vẫn để `null` (chưa xác minh W/H thật) |
+| Notebook Colab | Chưa có các lệnh thí nghiệm mới; dùng lệnh ở mục 9 |
+| `scripts/run_ablation_multiseed.py` | Lỗi có sẵn: không gọi evaluate nên kết quả luôn `null`. Dùng chế độ `reg` thay thế |
+| `scripts/train_3class_7sources.py` | Vẫn chấm test cho cả 4 cấu hình trong `results.json`; việc chọn vẫn theo val, nhưng đừng xem các file đó khi chọn |
+
+---
+
+## 9. Lệnh chạy lại (Colab)
+
+```
+!git clone -b improve/eval-and-phone https://github.com/tunaleeZ/Driver_behaviour /content/Driver_behaviour
+%cd /content/Driver_behaviour
+from google.colab import drive; drive.mount("/content/drive")
+!pip install -q gdown mediapipe ultralytics
+%env PYTHONPATH=src
+%env DBM_OUTPUTS_DIR=/content/drive/MyDrive/Driver_Finetune_exp/runs
+```
+
+```
+!gdown --folder "https://drive.google.com/drive/folders/17Uo0YjSizmQT2w-vsF5XorWdTB7dksSX" -O /content/drive_zips
+!python scripts/prepare_7sources.py --zip-dir /content/drive_zips/dataset --out /content/data
+!python scripts/make_npz_v2.py --input-dir /content/data/legacy_npz --output-dir /content/data/features/landmarks --metadata /content/data/annotations/metadata.csv --target-fps 15 --aspect-ratios-config configs/aspect_ratios_none.yaml
+```
+
+```
+OUT = "/content/drive/MyDrive/Driver_Finetune_exp"
+!python scripts/run_experiments_3class.py reg   --data-root /content/data --out-dir $OUT
+!python scripts/run_experiments_3class.py seeds --data-root /content/data --out-dir $OUT --variant win15
+!python scripts/run_experiments_3class.py cv    --data-root /content/data --out-dir $OUT --variant win15
+!python scripts/measure_source_shortcut.py --metadata /content/data/annotations/metadata.csv --splits /content/data/annotations/splits.csv --feature-root /content/data/features/landmarks --output-json $OUT/source_shortcut.json
+!python -m pytest -q
+```
+
+Bị ngắt giữa chừng thì chạy lại đúng lệnh đó; run đã xong sẽ được bỏ qua. Báo cáo: `reg.json`/`reg.md`, `seeds_win15.json`, `cv_win15.json`, `source_shortcut.json` trong `$OUT`.

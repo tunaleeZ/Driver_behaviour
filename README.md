@@ -240,6 +240,7 @@ Tests chạy được trên CPU, không cần dữ liệu thật, không cần I
 - [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md) — Các giả định và quyết định thiết kế.
 - [docs/KAGGLE_GUIDE.md](docs/KAGGLE_GUIDE.md) — Hướng dẫn chạy trên Kaggle.
 - [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) — Nhật ký thực nghiệm.
+- [docs/HANDOFF_EVAL_PHONE.md](docs/HANDOFF_EVAL_PHONE.md) — kết quả đánh giá lại 3 lớp và luật phone áp tai (cho báo cáo, slide).
 
 
 ---
