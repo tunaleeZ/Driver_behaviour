@@ -98,7 +98,7 @@ def _train_image_stats(metadata: pd.DataFrame, splits: pd.DataFrame, frame_root:
     return {"mean": mean.tolist(), "std": std.tolist()}
 
 
-def _run_epoch(model, loader, criterion, device, optimizer=None, scaler=None, amp=False, clip=1.0):
+def _run_epoch(model, loader, criterion, device, optimizer=None, scaler=None, amp=False, clip=1.0, ema=None):
     training = optimizer is not None
     model.train(training)
     loss_sum = 0.0; count = 0; ys = []; preds = []; probs_all = []; ids_all = []
@@ -116,6 +116,8 @@ def _run_epoch(model, loader, criterion, device, optimizer=None, scaler=None, am
                 scaler.step(optimizer); scaler.update()
             else:
                 loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), clip); optimizer.step()
+            if ema is not None:
+                ema.update_parameters(model)
         batch = y.size(0); loss_sum += float(loss.detach()) * batch; count += batch
         prob = logits.detach().softmax(-1).cpu().numpy()
         ys.extend(y.cpu().tolist()); preds.extend(prob.argmax(-1).tolist()); probs_all.extend(prob); ids_all.extend(segment_ids)
@@ -200,6 +202,10 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
     scheduler = (torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=int(config.get("scheduler_patience", 5)),
                 factor=float(config.get("scheduler_factor", .5))) if config.get("scheduler") == "reduce_on_plateau" else
                 torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=int(config["max_epochs"])))
+    # ema_decay: chấm và lưu bản trung bình trọng số thay cho bản dao động sau từng bước
+    ema = (torch.optim.swa_utils.AveragedModel(model, multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(float(config["ema_decay"])))
+           if config.get("ema_decay") else None)
+    eval_model = model if ema is None else ema.module
     amp = bool(config.get("use_amp", True)) and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
     name = run_name or f"{config_path.stem}_{pd.Timestamp.utcnow():%Y%m%d_%H%M%S}"
@@ -216,8 +222,8 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
     best = -float("inf"); stale = 0; history = []
     for epoch in range(1, int(config["max_epochs"]) + 1):
         train_loss, *_ = _run_epoch(model, train_loader, criterion, device, optimizer, scaler, amp,
-                                    float(config.get("gradient_clip", 1.0)))
-        val_loss, y, _pred, _ids, probs = _run_epoch(model, val_loader, criterion, device)
+                                    float(config.get("gradient_clip", 1.0)), ema)
+        val_loss, y, _pred, _ids, probs = _run_epoch(eval_model, val_loader, criterion, device)
         if config.get("val_loss_per_segment", False):  # clip dài không lấn át val loss
             val_loss = segment_balanced_loss(_ids, probs, y, None if weights is None else weights.cpu().numpy())
         val_metrics = classification_metrics(y, probs.argmax(1), num_classes())
@@ -225,7 +231,7 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
         scheduler.step(val_loss if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau) else epoch)
         history.append({"epoch": epoch, "train_loss": train_loss, "val_loss": val_loss, "val_macro_f1": score})
         logger.info("epoch=%d train_loss=%.4f val_loss=%.4f val_macro_f1=%.4f", epoch, train_loss, val_loss, score)
-        checkpoint_data = {"model": model.state_dict(), "config": config, "input_dim": feature_dim, "epoch": epoch}
+        checkpoint_data = {"model": eval_model.state_dict(), "config": config, "input_dim": feature_dim, "epoch": epoch}
         torch.save(checkpoint_data, out / "last.pt")
         monitored = -val_loss if monitor == "val_loss" else score  # best.pt theo đúng chỉ số early stopping
         if monitored > best:
