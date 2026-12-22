@@ -18,6 +18,60 @@ Mọi số liệu dưới đây là kết quả train thật trên bộ 7 nguồ
 
 > Các số cũ (Test Seg F1 91.56%, 0.858…) **không dùng** trong báo cáo: chúng được đo trước khi sửa pipeline hoặc bỏ qua các segment không chấm được (xem mục 4.1).
 
+**Nếu slide chỉ đưa một model:** dùng **seed 42** (seed mặc định, chọn trước khi xem test; nó cũng là seed cao nhất). Test macro-F1 mọi segment = **0.872**, 3MDAD = **0.706**. Ghi kèm "trung bình 5 seed: 0.860 ± 0.008" để trả lời câu hỏi "chạy lại có ra như vậy không". Chi tiết ở mục 4.3.
+
+---
+
+## Vị trí kết quả trên Google Drive
+
+Thư mục dùng chung: [`Driver_Finetune_runs_v2`](https://drive.google.com/drive/folders/1Q8tQFmImV0b3zhvRIVyfjO-Y2QCe4Nb4)
+
+```
+Driver_Finetune_runs_v2/
+├── HANDOFF_EVAL_PHONE.md                 tài liệu này
+├── seeds_win15.json                      KẾT QUẢ CHÍNH: 5 seed window 1 giây, val + test, F1 theo nguồn
+├── results_summary.json                  kết quả CŨ (21/12) của notebook train 4 cấu hình, window 2 giây
+├── landmark_3lop_v1_bigdata_win15_s42/   MODEL DÙNG CHO DEMO VÀ SLIDE (seed 42)
+├── runs/
+│   ├── landmark_3lop_v1_bigdata_win15_s1/   4 seed còn lại, chỉ để tính mean ± std
+│   ├── landmark_3lop_v1_bigdata_win15_s2/
+│   ├── landmark_3lop_v1_bigdata_win15_s3/
+│   └── landmark_3lop_v1_bigdata_win15_s4/
+├── geo_3lop_bigdata/                     run CŨ (21/12): Geo-LSTM 4 feature, window 2 giây
+└── geo7_3lop_bigdata/                    run CŨ (21/12): Geo-LSTM 7 feature, window 2 giây
+```
+
+### Từng file / thư mục dùng để làm gì
+
+| Mục | Công dụng | Dùng trong báo cáo? |
+|---|---|---|
+| `seeds_win15.json` | Báo cáo của `run_experiments_3class.py seeds --variant win15`: mean ± std macro-F1 và F1 từng lớp trên val và test; khối `all_segments` (chấm mọi segment, **số chính**); `per_source` (F1 theo nguồn, có 3MDAD); `segments_without_window` (số segment bị loại theo lớp); `macro_f1_per_run` (điểm từng seed, thứ tự 42, 1, 2, 3, 4) | **Có**: bảng kết quả chính |
+| `landmark_3lop_v1_bigdata_win15_s42/` | Model seed 42. Demo Hybrid dùng thư mục này | **Có**: demo, ma trận nhầm lẫn |
+| `runs/…_s1` … `…_s4` | 4 model còn lại, cùng cấu hình, khác seed | Chỉ để chứng minh mean ± std; **không xóa** |
+| `results_summary.json` | Nhiều khả năng là đầu ra cũ của `scripts/train_3class_7sources.py` (4 cấu hình, chọn theo val, test 1 lần), trước khi có window 1 giây và trước luật chấm mọi segment | Không: chỉ nhắc như "kết quả trước khi sửa" |
+| `geo_3lop_bigdata/`, `geo7_3lop_bigdata/` | 2 trong 4 cấu hình của lần chạy cũ đó (feature hình học, không dùng landmark) | Không: chỉ nếu muốn so Geo-LSTM với Landmark-LSTM |
+
+### Bên trong một thư mục run (vd. `landmark_3lop_v1_bigdata_win15_s42/`)
+
+| File | Nội dung |
+|---|---|
+| `best.pt` | Checkpoint được giữ lại: epoch có val macro-F1 cao nhất. **File model dùng để demo** |
+| `last.pt` | Checkpoint ở epoch cuối cùng. Không dùng |
+| `stats.json` | Mean/std để chuẩn hóa feature, tính trên tập train. **Phải đi cùng `best.pt`**: thiếu thì demo báo lỗi, lấy nhầm của run khác thì demo vẫn chạy nhưng kết quả sai |
+| `config.yaml` | Cấu hình đầy đủ của run (window 15, stride 8, seed 42…), cũng được lưu trong `best.pt` |
+| `landmark_3lop_v1_bigdata_win15_s42.yaml` | Bản cấu hình đầu vào mà script tạo ra để gọi train; `config.yaml` là bản train() lưu lại sau khi đọc nó |
+| `epochs.csv` | Train loss, val loss, val macro-F1 theo từng epoch |
+| `learning_curves.png` | Biểu đồ của `epochs.csv`. **Dùng được cho slide overfit** |
+| `val_results.json` | Kết quả trên val: theo window và theo segment, ma trận nhầm lẫn, danh sách segment |
+| `test_results.json` | Kết quả trên test (cùng định dạng). Số "segment có window"; số "mọi segment" nằm trong `seeds_win15.json` |
+| `results.json` | Gần như rỗng: run được train với `eval_test: false` nên không tự chấm test |
+| `git_commit.txt` | Commit code đã dùng để train |
+
+### Lưu ý về nguồn gốc số liệu
+
+- Các file trên Drive có vẻ là lần chạy trên **Colab** (kích thước file khác bản local vài byte). Các số trong tài liệu này là lần chạy trên **máy local (CPU)**, cùng code và cùng split. GPU và CPU cho kết quả lệch nhau một chút ở chữ số thứ 3. Khi đưa vào báo cáo, **lấy số từ đúng một nơi** (ưu tiên `seeds_win15.json` trên Drive vì nó đi cùng model demo) và đối chiếu lại các bảng ở mục 4.
+- Kết quả `reg` (bảng 4.2), `cv` (CV 5-fold) và `source_shortcut` chưa có trên Drive. Chạy lại bằng lệnh ở mục 9 nếu cần file gốc.
+
 ---
 
 ## 2. Dữ liệu và giao thức đánh giá
@@ -121,7 +175,27 @@ Cấu hình gốc chạy lại ngày 22/12 lệch ~0.005 so với ngày 21/12 (s
 | Macro-F1, segment có window | 0.858 ± 0.024 | 0.877 ± 0.008 |
 | Segment không có window (sleepy / phone) | 6/26, 3/34 | 0/26, 2/34 |
 
-Macro-F1 từng seed (window 1 giây, mọi segment có window): 0.889, 0.879, 0.870, 0.869, 0.880.
+**Từng seed trên test** (window 1 giây, chấm mọi segment):
+
+| Seed | Macro-F1 | F1 normal | F1 sleepy | F1 phone | 3MDAD macro-F1 |
+|---|---|---|---|---|---|
+| **42** (dùng cho demo) | **0.872** | 0.917 | 0.873 | 0.825 | **0.706** |
+| 1 | 0.861 | 0.901 | 0.852 | 0.831 | 0.693 |
+| 2 | 0.853 | 0.882 | 0.857 | 0.818 | 0.642 |
+| 3 | 0.851 | 0.899 | 0.842 | 0.812 | 0.624 |
+| 4 | 0.862 | 0.901 | 0.873 | 0.812 | 0.668 |
+
+Seed 42 là seed mặc định, được chọn trước khi xem test (tình cờ cũng cao nhất). Không chọn seed theo điểm test.
+
+**Ma trận nhầm lẫn seed 42, test, mọi segment** (hàng = nhãn thật, cột = dự đoán):
+
+| | normal | sleepy | phone |
+|---|---|---|---|
+| **normal** | 33 | 1 | 1 |
+| **sleepy** | 0 | 24 | 2 |
+| **phone** | 4 | 4 | 26 |
+
+Phone bị nhầm nhiều nhất (8/34 segment), trong đó 2 segment phone không có window nên tính là normal.
 
 **CV 5-fold theo người** (mỗi fold 33–34 người được giữ lại, 17 người val, 118–119 người train):
 
