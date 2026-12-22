@@ -1,37 +1,69 @@
-# Handoff đầy đủ: mọi thay đổi về phương pháp, dữ liệu và kết quả
+# Handoff đầy đủ: thay đổi về phương pháp, dữ liệu, kết quả và so sánh với phương pháp trước
 
 Cập nhật 22/12/2026. Nhánh `improve/eval-and-phone`, tách từ `fix/all-code-v2`.
 
 File này đọc độc lập được và là bản mới nhất. [HANDOFF_EVAL_PHONE.md](HANDOFF_EVAL_PHONE.md) giữ các bảng chi tiết và công dụng từng file trên Drive.
 
-So sánh ngắn phương pháp trước và hiện tại: [HANDOFF_SO_SANH.md](HANDOFF_SO_SANH.md).
+Đoạn sửa cho báo cáo: [SUA_BAO_CAO.md](SUA_BAO_CAO.md).
 
 Quy ước: `mean ± std` tính trên 5 seed (42, 1, 2, 3, 4), std mẫu (n−1). Nếu không ghi khác, điểm là macro-F1 **chấm mọi clip** (mục 3.1). "Clip" và "segment" là một.
 
 ---
 
-## 1. Tóm tắt
+## 1. Tóm tắt và so sánh với phương pháp trước
 
 **Bài toán:** nhận diện 3 trạng thái tài xế: `normal`, `sleepy`, `phone`. `sleepy` gồm nhắm mắt và gục đầu; ngáp không tính là sleepy.
 
+Có 3 mốc để so sánh, mỗi mốc train 5 seed:
+
+| Mốc | Là gì |
+|---|---|
+| **A. Gốc** | Phương pháp ban đầu, window 2 giây |
+| **B. Window 1 giây** ("model cũ" trong file này) | Chỉ đổi window. Đang có trên Drive |
+| **C. Hiện tại** ("model mới") | B + sửa dữ liệu + val loss theo clip + EMA. Dùng cho demo |
+
+### 1.1 Kết luận
+
+| Test, cùng máy, cùng nhãn sạch | A. Gốc | B. Window 1 giây | C. Hiện tại |
+|---|---|---|---|
+| Macro-F1 | 0.793 ± 0.022 | **0.856 ± 0.009** | 0.830 ± 0.012 |
+| Báo nhầm sleepy khi người lái DSM đang tỉnh | 51% | 82% | **0%** |
+
+- **C so với A:** tốt hơn cả hai mặt.
+- **C so với B:** macro-F1 **giảm** 0.026, đổi lại hết báo nhầm và train ổn định hơn. **Model mới không có điểm cao hơn bản ngay trước**; nó được chọn vì báo buồn ngủ liên tục khi người lái đang tỉnh là lỗi nặng hơn với hệ thống cảnh báo.
+- **C kém cả A và B** ở F1 sleepy trên nguồn 3MDAD (bảng 4.1).
+
+### 1.2 Phần model và train đã đổi gì
+
+| | A. Gốc | B. Window 1 giây | C. Hiện tại |
+|---|---|---|---|
+| Window | 2 giây (30 frame), stride 15 | **1 giây (15 frame), stride 8** | 1 giây, stride 8 |
+| Dữ liệu train | 596 clip, 119 người | 596 clip, 119 người | **744 clip, 124 người** |
+| Clip sai nhãn | Còn | Còn | **Đã bỏ** |
+| Người DSM lúc tỉnh trong train | Không có | Không có | **101 clip** |
+| Val loss | Trung bình theo window | Trung bình theo window | **Trung bình theo clip** |
+| Trọng số được chấm và lưu | Trọng số cuối epoch | Trọng số cuối epoch | **Trung bình trọng số (EMA 0.99)** |
+
+**Không đổi:** kiến trúc Landmark-LSTM (1 lớp, hidden 64, dropout 0.3), feature, learning rate 0.001, batch 64, hàm loss khi train, cách chọn `best.pt` (val macro-F1 cao nhất) và cách chia người train/val/test.
+
+### 1.3 Phần đánh giá đã đổi gì
+
 | | Trước | Bây giờ |
 |---|---|---|
-| Window của LSTM | 2 giây (30 frame) | **1 giây (15 frame), stride 8** |
-| Cách chấm | Bỏ qua clip không có window | **Chấm mọi clip** |
-| Độ tin cậy | 1 lần train | **5 seed + CV 5-fold theo người** |
-| Dữ liệu | 791 clip, 169 người | **927 clip, 174 người** (bỏ 29 clip sai nhãn, thêm 165 clip DSM) |
-| Val loss | Theo window | **Trung bình theo clip** |
-| Model được lưu | Trọng số cuối mỗi epoch | **Trung bình trọng số (EMA 0.99)** |
-| Phone áp tai trong Hybrid | Bỏ sót nếu YOLO không thấy | **Có luật "tay sát tai ≥ 1 giây"** |
+| Clip không có window | Bỏ qua, không chấm | **Tính là đoán `normal`** |
+| Số lần train | 1 | **5 seed, báo mean ± std** |
+| Kiểm tra độ ổn định | Không có | **CV 5-fold theo người** (đã chạy cho A và B, chưa cho C) |
+| Đo riêng từng nguồn | Không có | **Có**, chú ý 3MDAD |
+| Đo báo nhầm khi tỉnh | Không có | **Có**: 20 clip val, 55 clip test |
 
-**Kết quả chính** (test, cùng máy, cùng nhãn sạch):
+### 1.4 Phần Hybrid đã đổi gì
 
-| | Model cũ | Model mới |
+| | Trước | Bây giờ |
 |---|---|---|
-| Macro-F1 | **0.856 ± 0.009** | 0.830 ± 0.012 |
-| Báo nhầm sleepy khi người lái DSM đang tỉnh | 82% | **0%** |
+| Điện thoại áp tai | Bỏ sót nếu YOLO không thấy | **Báo phone khi tay sát tai từ 1 giây** |
+| Chọn model cho demo | Đường dẫn cố định trong code | **`--ckpt`**, không ghi đè video cũ |
 
-**Model mới không có điểm cao hơn.** Nó được chọn cho demo vì không còn báo nhầm người tỉnh, đổi lại mất khoảng 0.03 macro-F1.
+Thay đổi dữ liệu nằm ở mục 2, chi tiết từng phương pháp ở mục 3.
 
 ---
 
@@ -168,19 +200,50 @@ Landmark-LSTM 1 lớp, hidden 64, dropout 0.3, mean pooling. AdamW, learning rat
 
 ## 4. Kết quả
 
-### 4.1 Model cũ và model mới (dùng bảng này để so sánh)
+### 4.1 So sánh các mốc (dùng bảng này trong báo cáo)
 
-5 seed, cùng máy local, cùng bộ nhãn sạch. Model cũ là `win15` train trên dữ liệu gốc.
+5 seed, cùng máy local, cùng bộ val/test đã bỏ nhãn sai. A và B train trên dữ liệu gốc.
 
-| | Val: cũ | Val: mới | Test: cũ | Test: mới |
-|---|---|---|---|---|
-| **Macro-F1** | **0.907 ± 0.017** | 0.881 ± 0.019 | **0.856 ± 0.009** | 0.830 ± 0.012 |
-| F1 normal | 0.925 | 0.887 | 0.900 | 0.881 |
-| F1 sleepy | 0.910 | 0.877 | 0.848 | 0.802 |
-| F1 phone | 0.887 | 0.880 | 0.820 | 0.809 |
-| 3MDAD (macro-F1) | 0.845 ± 0.050 | 0.790 ± 0.033 | 0.666 ± 0.034 | 0.642 ± 0.039 |
-| 3MDAD, F1 sleepy | 0.791 | 0.769 | 0.569 | 0.534 |
-| **Báo nhầm sleepy khi tỉnh (DSM)** | 53% ± 38% | **0%** | 82% ± 6% | **0%** |
+#### Test (93 clip, 25 người)
+
+| | A. Gốc | B. Window 1 giây | C. Hiện tại |
+|---|---|---|---|
+| **Macro-F1** | 0.793 ± 0.022 | **0.856 ± 0.009** | 0.830 ± 0.012 |
+| F1 normal | 0.818 ± 0.011 | **0.900 ± 0.012** | 0.881 ± 0.009 |
+| F1 sleepy | 0.760 ± 0.053 | **0.848 ± 0.014** | 0.802 ± 0.010 |
+| F1 phone | 0.802 ± 0.021 | **0.820 ± 0.008** | 0.809 ± 0.018 |
+| 3MDAD, macro-F1 | 0.661 ± 0.041 | **0.666 ± 0.034** | 0.642 ± 0.039 |
+| 3MDAD, F1 sleepy | **0.652 ± 0.094** | 0.569 ± 0.028 | 0.534 ± 0.038 |
+| **Báo nhầm sleepy khi tỉnh (DSM)** | 51% ± 32% | 82% ± 6% | **0%** |
+
+#### Val (90 clip, 25 người)
+
+| | A. Gốc | B. Window 1 giây | C. Hiện tại |
+|---|---|---|---|
+| **Macro-F1** | 0.706 ± 0.027 | **0.907 ± 0.017** | 0.881 ± 0.019 |
+| 3MDAD, macro-F1 | 0.711 ± 0.069 | **0.845 ± 0.050** | 0.790 ± 0.033 |
+| **Báo nhầm sleepy khi tỉnh (DSM)** | 36% ± 39% | 53% ± 38% | **0%** |
+
+#### Độ ổn định khi train
+
+| | A. Gốc | B. Window 1 giây | C. Hiện tại |
+|---|---|---|---|
+| Val loss thay đổi trung bình giữa hai epoch | 0.078 | 0.052 | **0.013** |
+| Val loss tăng từ đáy đến lúc dừng | 0.186 | 0.121 | **0.056** |
+
+C tính val loss theo clip còn A và B tính theo window, nên một phần chênh lệch ở bảng này là do cách đo. Cả 3 bản đều vẫn overfit.
+
+#### So với mô hình chỉ dùng đặc trưng hình học
+
+Geo-LSTM và Geo7-LSTM train giống hệt C (cùng dữ liệu, val loss theo clip, EMA), chỉ khác đặc trưng đầu vào:
+
+| | Val | Test | 3MDAD (test) |
+|---|---|---|---|
+| Geo-LSTM (4 đặc trưng) | 0.670 ± 0.060 | 0.696 ± 0.056 | 0.504 ± 0.084 |
+| Geo7-LSTM (7 đặc trưng) | 0.806 ± 0.014 | 0.739 ± 0.022 | 0.595 ± 0.033 |
+| **C: Landmark-LSTM (74 đặc trưng)** | **0.881 ± 0.019** | **0.830 ± 0.012** | **0.642 ± 0.039** |
+
+#### Model demo
 
 **Model demo mới (seed 42), test:** macro-F1 **0.824**; normal 0.873, sleepy 0.792, phone 0.806; 3MDAD 0.613. Đúng 77/93 clip.
 
@@ -203,7 +266,7 @@ Landmark-LSTM 1 lớp, hidden 64, dropout 0.3, mean pooling. AdamW, learning rat
 | CV 5-fold, local | 0.803 ± 0.077 | model cũ, nhãn gốc |
 | 3MDAD trên test, Colab | 0.702 ± 0.058 | model cũ, nhãn gốc |
 
-**Không đặt 0.830 cạnh 0.878 hay 0.918**: khác máy và khác nhãn. **Model mới chưa có CV và chưa có số Colab.**
+**Không đặt 0.830 cạnh 0.878 hay 0.918**: khác máy và khác nhãn. **0.858 cũng không so được** với bảng 4.1, vì số đó bỏ qua các clip model không xem được. **Model mới chưa có CV và chưa có số Colab.**
 
 ### 4.4 Dấu hiệu học theo nguồn
 
@@ -225,6 +288,19 @@ Chạy local với seed 42 của cả hai model, không chỉnh ngưỡng.
 - **Luật tay sát tai chạy đúng trên `1213.mp4`:** nó giữ nhãn phone phần lớn đoạn nghe máy; YOLO chỉ thấy điện thoại ở khoảng giây 29–31 và 34–37.
 - **Nhãn cuối của Hybrid giống hệt nhau với hai model.** Trên hai video này, luật mắt/đầu/tay và YOLO quyết định nhãn, LSTM gần như không ảnh hưởng.
 - **Vì vậy video demo không chứng minh LSTM tốt.** LSTM chạy riêng không nhận ra đoạn nghe điện thoại nào trong `1213.mp4`.
+
+- **`1213.mp4` là video đã dùng để chỉnh ngưỡng luật mắt/đầu** (ghi trong `configs/hybrid_thresholds.yaml`), nên kết quả sleepy ở video này chỉ để minh họa. Luật tay sát tai không chỉnh trên video nào.
+
+### 4.6 Mỗi thay đổi đem lại gì
+
+| Thay đổi | Được | Mất hoặc chưa giải quyết |
+|---|---|---|
+| Window 2 → 1 giây (A → B) | Test macro-F1 0.793 → 0.856, chủ yếu nhờ xem được clip DSM dài 1 giây | F1 sleepy trên 3MDAD giảm; báo nhầm người tỉnh tăng từ 51% lên 82% |
+| Sửa dữ liệu DSM | Báo nhầm trên val từ 53% xuống 0% | Val macro-F1 0.907 → 0.882 |
+| Val loss theo clip | Clip dài không còn lấn át; đường val phản ánh đúng hơn | F1 gần như không đổi; đường vẫn răng cưa |
+| EMA | Đường val hết răng cưa; kết quả ít phụ thuộc vào epoch dừng | F1 không tăng; vẫn overfit nhẹ |
+| Luật tay sát tai | Bắt được đoạn nghe điện thoại trong `1213.mp4` mà YOLO phần lớn bỏ sót | Có thể báo nhầm khi chống tay lên má; mới thử trên 1 video |
+| Chấm mọi clip | Số liệu trung thực hơn | Điểm của bản gốc giảm từ 0.858 xuống 0.776 (nhãn gốc) |
 
 ---
 
@@ -252,7 +328,9 @@ Chạy local với seed 42 của cả hai model, không chỉnh ngưỡng.
 | Hình | Hai hình trong file này; 2 video demo |
 | Thảo luận | Mục 4.4, 4.5 và 5 |
 
-**Câu kết luận gợi ý:** "Bổ sung dữ liệu người tỉnh táo giúp loại bỏ lỗi báo nhầm trên nguồn DSM (82% xuống 0% trên 55 clip của 2 người), đổi lại macro-F1 giảm từ 0.856 xuống 0.830."
+**Câu so với phương pháp ban đầu:** "Macro-F1 tăng từ 0.793 lên 0.830 và lỗi báo nhầm người tỉnh trên nguồn DSM giảm từ 51% xuống 0%. Bản trung gian đạt F1 cao hơn (0.856) nhưng báo nhầm tới 82%, nên không được chọn cho demo."
+
+**Câu về đánh đổi:** "Bổ sung dữ liệu người tỉnh táo giúp loại bỏ lỗi báo nhầm trên nguồn DSM (82% xuống 0% trên 55 clip của 2 người), đổi lại macro-F1 giảm từ 0.856 xuống 0.830."
 
 **Không nên nói:** "model mới chính xác hơn", "đã hết overfit", "demo cho thấy LSTM hoạt động tốt", hoặc lấy 0.918 làm kết quả chính.
 
@@ -292,6 +370,7 @@ Chạy local với seed 42 của cả hai model, không chỉnh ngưỡng.
 | `9f5ccdc` | Val loss theo clip |
 | `f7abce9` | EMA |
 | `612f533` | `--ckpt` cho demo, kết quả test và demo |
+| `e633868` trở đi | Các tài liệu handoff và file sửa báo cáo |
 
 ### 7.3 Model và kết quả nằm ở đâu
 
