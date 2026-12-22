@@ -160,6 +160,24 @@ Nguyên nhân: window cần 30 frame (2 giây) nhưng **clip DSM chỉ dài 1 gi
 - Cấu hình gốc có lợi thế sẵn: `best.pt` của nó được chọn theo chính val macro-F1.
 - Window 1 giây hơn rõ rệt, kể cả khi chỉ tính segment có window (0.927 so với 0.848).
 
+#### Vòng chống overfit trên window 1 giây
+
+Learning curve của 5 seed window 1 giây: val loss thấp nhất ở epoch 6–20 rồi tăng, train loss vẫn giảm (ví dụ seed 42: val loss 0.308 ở epoch 8 → 0.432 lúc dừng, train loss 0.23). `best.pt` được lưu ở epoch val F1 cao nhất (16–20) nên các epoch overfit phía sau không vào model, nhưng val F1 nhảy mạnh giữa các epoch (seed 42: 0.857 → 0.746).
+
+Thử 4 cách, mỗi cách 5 seed, chỉ so trên val (mọi segment):
+
+| Cấu hình | Val macro-F1 | F1 normal | F1 sleepy | F1 phone | Val loss thấp nhất | Epoch tốt nhất |
+|---|---|---|---|---|---|---|
+| **Window 1 giây (giữ)** | **0.909 ± 0.022** | 0.915 | 0.927 | 0.884 | 0.338 | 22.2 ± 9.0 |
+| + data augmentation (co giãn, dịch, nhiễu) | 0.910 ± 0.021 | 0.914 | 0.945 | 0.871 | **0.309** | 16.4 ± 6.1 |
+| + dropout 0.5, weight decay 0.01 | 0.877 ± 0.043 | 0.876 | 0.887 | 0.869 | 0.344 | 16.8 ± 5.3 |
+| + dừng theo val loss | 0.865 ± 0.039 | 0.876 | 0.882 | 0.835 | 0.338 | 11.6 ± 6.8 |
+| + hidden size 32 | 0.855 ± 0.022 | 0.883 | 0.887 | 0.794 | 0.353 | 13.4 ± 5.0 |
+
+**Quy tắc chọn:** cấu hình nào kém cái tốt nhất không quá 1 std thì coi như bằng nhau và lấy cái đơn giản hơn (`pick_within_one_std`). Augmentation cao nhất nhưng chỉ hơn 0.0015, nhỏ hơn rất nhiều so với std 0.021, nên **giữ window 1 giây không augmentation**. Augmentation có hạ được val loss (0.309 so với 0.338) nhưng không tăng F1.
+
+**Dừng ở vòng này** vì không cách nào vượt rõ cấu hình hiện tại. Thử thêm nhiều vòng trên val chỉ 25 người (7 người 3MDAD) sẽ dễ chọn trúng cấu hình may mắn. Giới hạn chính là dữ liệu (mục 5.2), không phải overfit. Do cấu hình không đổi, kết quả test và CV ở mục 4.3 vẫn là kết quả cuối.
+
 Cấu hình gốc chạy lại ngày 22/12 lệch ~0.005 so với ngày 21/12 (số luồng CPU khác nhau), nhỏ hơn độ dao động giữa các seed.
 
 ### 4.3 Cấu hình được chọn: window 1 giây
@@ -267,7 +285,7 @@ Lưu ý: phép đo chuyển nguồn dùng bộ phân loại tuyến tính đơn 
 
 ### 5.3 Overfit
 
-Learning curve cho thấy val loss tăng sau epoch ~15. Dừng theo val loss xử lý được việc này (val loss tốt nhất 0.33 so với 0.40) nhưng không cải thiện F1. Kết luận: overfit theo loss không phải nút thắt chính; nút thắt là clip ngắn (5.1) và học theo nguồn (5.2).
+Learning curve cho thấy val loss tăng sau epoch ~15. Dừng theo val loss xử lý được việc này (val loss tốt nhất 0.33 so với 0.40) nhưng không cải thiện F1. Trên window 1 giây cũng vậy: dừng theo val loss, augmentation, model nhỏ hơn, dropout + weight decay đều không hơn rõ cấu hình hiện tại (bảng "Vòng chống overfit" ở mục 4.2). Kết luận: overfit theo loss không phải nút thắt chính, vì `best.pt` đã được lưu trước khi overfit; nút thắt là clip ngắn (5.1) và học theo nguồn (5.2).
 
 ---
 

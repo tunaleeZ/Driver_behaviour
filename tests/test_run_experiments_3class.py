@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from dbm.data.splits import make_subject_folds
-from scripts.run_experiments_3class import VARIANTS, summarize_by_source, summarize_segment_results
+from scripts.run_experiments_3class import VARIANTS, pick_within_one_std, summarize_by_source, summarize_segment_results
 
 REPO = Path(__file__).resolve().parents[1]
 CLASSES = ("normal", "sleepy", "phone")
@@ -107,7 +107,7 @@ def test_cv_mode_holds_out_every_subject_once(data_root: Path) -> None:
 def test_reg_mode_selects_by_val_mean_without_touching_test(data_root: Path) -> None:
     rep = _run("reg", data_root, "--seeds", "1")
     means = {n: v["segment"]["all_segments"]["macro_f1"]["mean"] for n, v in rep["variants"].items()}
-    assert set(means) == set(VARIANTS) and means[rep["selected_by_val_mean"]] == max(means.values())
+    assert set(means) == set(VARIANTS) and means[rep["best_val_mean"]] == max(means.values())
     assert "test" not in json.dumps(rep)
     assert (data_root / "experiments/reg.md").read_text(encoding="utf-8").count("\n") == 2 + len(VARIANTS)
     run = data_root / "outputs/landmark_3lop_v1_bigdata_es_loss_reg_s1"
@@ -134,3 +134,10 @@ def test_evaluate_all_counts_segments_without_window_as_normal(data_root: Path, 
     m = rx.evaluate_all(Path("x"), "val", data_root)["segment_all"]
     assert m["n_samples"] == 12
     assert m["confusion_matrix"] == [[4, 0, 0], [3, 1, 0], [4, 0, 0]]
+
+
+def test_pick_within_one_std_prefers_earlier_simpler_variant() -> None:
+    v = lambda m, sd: {"segment": {"all_segments": {"macro_f1": {"mean": m, "std": sd}}}}
+    variants = {"baseline": v(0.64, 0.02), "win15": v(0.908, 0.02), "win15_aug": v(0.910, 0.02), "big": v(0.95, 0.01)}
+    assert pick_within_one_std(variants, "win15_aug") == "win15"
+    assert pick_within_one_std(variants, "big") == "big"

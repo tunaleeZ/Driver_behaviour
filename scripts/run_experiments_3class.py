@@ -5,7 +5,8 @@
           Chỉ để báo cáo, KHÔNG dùng để chọn cấu hình: các fold có chứa cả người của tập test chuẩn.
   reg   : so sánh early stopping theo val loss + dropout/weight decay, chọn theo mean VAL nhiều seed
           (không chấm test), ghi thêm bảng reg.md. Chọn theo macro-F1
-          trên MỌI segment val (segment không có window = báo normal) để so được các window khác nhau. Đo cấu hình được chọn: seeds|cv --variant <tên>.
+          trên MỌI segment val (segment không có window = báo normal) để so được các window khác nhau;
+          cấu hình nào cách cái tốt nhất không quá 1 std thì lấy cái đứng trước trong VARIANTS (đơn giản hơn). Đo cấu hình được chọn: seeds|cv --variant <tên>.
 
 Điều kiện: đã chạy prepare_7sources.py và make_npz_v2.py. Báo cáo JSON nằm ở <data-root>/experiments (hoặc --out-dir).
 """
@@ -192,6 +193,16 @@ def regularization_table(variants: dict[str, dict], selected: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def pick_within_one_std(variants: dict[str, dict], best: str) -> str:
+    """Biến thể đầu tiên (theo thứ tự VARIANTS, đơn giản trước) có mean >= mean(best) - std(best).
+
+    Hơn nhau ít hơn độ dao động giữa các seed thì coi như bằng nhau: tránh chọn trúng cấu hình may mắn trên val nhỏ.
+    """
+    score = lambda v: variants[v]["segment"]["all_segments"]["macro_f1"]
+    floor = score(best)["mean"] - score(best)["std"]
+    return next(v for v in variants if score(v)["mean"] >= floor)
+
+
 def run_reg(a: argparse.Namespace) -> dict:
     import torch
 
@@ -210,11 +221,12 @@ def run_reg(a: argparse.Namespace) -> dict:
         variants[name] = {"overrides": overrides, "segment": summarize_segment_results(val),
                           "val_loss": aggregate_multiseed_metrics(val_losses),
                           "best_epoch": aggregate_multiseed_metrics(best_epochs)}
-    selected, _ = select_best_by_val(variants, "segment.all_segments.macro_f1.mean")
+    best, _ = select_best_by_val(variants, "segment.all_segments.macro_f1.mean")
+    selected = pick_within_one_std(variants, best)
     table = regularization_table(variants, selected)
     (a.out_dir / "reg.md").write_text(table, encoding="utf-8")
     print("\n" + table)
-    return {"run": RUN, "seeds": a.seeds, "selected_by_val_mean": selected, "variants": variants}
+    return {"run": RUN, "seeds": a.seeds, "best_val_mean": best, "selected_by_val_mean": selected, "variants": variants}
 
 
 MODES = {"seeds": run_seeds, "cv": run_cv, "reg": run_reg}
