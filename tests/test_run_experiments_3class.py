@@ -22,8 +22,8 @@ CLASSES = ("normal", "sleepy", "phone")
 
 
 def _result(f1s: tuple[float, float, float]) -> dict:
-    return {"segment": {"macro_f1": sum(f1s) / 3, "per_class": [{"f1": f} for f in f1s]},
-            "segments_without_window": {}}
+    seg = {"macro_f1": sum(f1s) / 3, "per_class": [{"f1": f} for f in f1s]}
+    return {"segment": seg, "segment_all": seg, "segments_without_window": {}}
 
 
 def test_summarize_reports_mean_and_sample_std_per_class() -> None:
@@ -80,6 +80,7 @@ def test_seeds_mode(data_root: Path) -> None:
     for split in ("val", "test"):
         assert rep[split]["macro_f1"]["n"] == 2 and set(rep[split]["per_class_f1"]) == set(CLASSES)
         assert set(rep[split]["per_source"]) == {"3MDAD", "VP"}
+        assert rep[split]["all_segments"]["macro_f1"]["n"] == 2
     results = json.loads((data_root / "outputs/landmark_3lop_v1_bigdata_s1/results.json").read_text())
     assert "segment" not in results  # train() không tự chấm test khi eval_test: false
 
@@ -102,7 +103,7 @@ def test_cv_mode_holds_out_every_subject_once(data_root: Path) -> None:
 
 def test_reg_mode_selects_by_val_mean_without_touching_test(data_root: Path) -> None:
     rep = _run("reg", data_root, "--seeds", "1")
-    means = {n: v["segment"]["macro_f1"]["mean"] for n, v in rep["variants"].items()}
+    means = {n: v["segment"]["all_segments"]["macro_f1"]["mean"] for n, v in rep["variants"].items()}
     assert set(means) == set(VARIANTS) and means[rep["selected_by_val_mean"]] == max(means.values())
     assert "test" not in json.dumps(rep)
     assert (data_root / "experiments/reg.md").read_text(encoding="utf-8").count("\n") == 2 + len(VARIANTS)
@@ -119,3 +120,14 @@ def test_folds_stay_balanced_when_few_subjects_own_most_segments() -> None:
     meta = pd.DataFrame(rows, columns=["subject_id", "label"]).assign(segment_id=lambda d: d.index.astype(str))
     for fold in make_subject_folds(meta):  # hàm tự assert mỗi phần có đủ 3 lớp
         assert 19 <= fold.loc[fold["split"] == "test", "subject_id"].nunique() <= 22
+
+
+def test_evaluate_all_counts_segments_without_window_as_normal(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.run_experiments_3class as rx
+
+    # val có 4 người x 3 lớp; giả sử chỉ 2 segment được chấm (đều đúng): sleepy/phone còn lại thành "normal".
+    fake = {"segment_ids": ["SEG0120", "SEG0121"], "segment_pred": [0, 1]}
+    monkeypatch.setattr("dbm.evaluate.evaluate", lambda *a, **k: dict(fake))
+    m = rx.evaluate_all(Path("x"), "val", data_root)["segment_all"]
+    assert m["n_samples"] == 12
+    assert m["confusion_matrix"] == [[4, 0, 0], [3, 1, 0], [4, 0, 0]]

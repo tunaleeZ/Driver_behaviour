@@ -4,7 +4,8 @@
   cv    : 5-fold theo subject (stratified theo lớp, DSM_S94 ở ngoài), báo mean±std trên phần giữ lại.
           Chỉ để báo cáo, KHÔNG dùng để chọn cấu hình: các fold có chứa cả người của tập test chuẩn.
   reg   : so sánh early stopping theo val loss + dropout/weight decay, chọn theo mean VAL nhiều seed
-          (không chấm test), ghi thêm bảng reg.md. Đo cấu hình được chọn: seeds|cv --variant <tên>.
+          (không chấm test), ghi thêm bảng reg.md. Chọn theo macro-F1
+          trên MỌI segment val (segment không có window = báo normal) để so được các window khác nhau. Đo cấu hình được chọn: seeds|cv --variant <tên>.
 
 Điều kiện: đã chạy prepare_7sources.py và make_npz_v2.py. Báo cáo JSON nằm ở <data-root>/experiments (hoặc --out-dir).
 """
@@ -33,19 +34,46 @@ VARIANTS = {  # ghi đè lên cấu hình RUN (dropout 0.3, weight_decay 1e-4, d
     "es_loss_wd001": {"early_stopping_metric": "val_loss", "weight_decay": 0.01},
     "es_loss_wd01": {"early_stopping_metric": "val_loss", "weight_decay": 0.1},
     "es_loss_drop05_wd01": {"early_stopping_metric": "val_loss", "dropout": 0.5, "weight_decay": 0.1},
+    "win15": {"window_size": 15, "stride": 8},  # 1 s ở 15 FPS: clip DSM 1 s mới có window
 }
 
 
 def summarize_segment_results(results: list[dict]) -> dict:
     """mean±std (std mẫu, n-1) của segment macro-F1 và F1 từng lớp trên các kết quả dbm.evaluate."""
+    def agg(key: str) -> dict:
+        seg = [r[key] for r in results]
+        return {"macro_f1": aggregate_multiseed_metrics([s["macro_f1"] for s in seg]),
+                "per_class_f1": {c: aggregate_multiseed_metrics([s["per_class"][i]["f1"] for s in seg])
+                                 for i, c in enumerate(CLASSES)}}
+
     seg = [r["segment"] for r in results]
     return {
-        "macro_f1": aggregate_multiseed_metrics([s["macro_f1"] for s in seg]),
-        "per_class_f1": {c: aggregate_multiseed_metrics([s["per_class"][i]["f1"] for s in seg])
-                         for i, c in enumerate(CLASSES)},
+        **agg("segment"),
+        "all_segments": agg("segment_all"),
         "macro_f1_per_run": [round(s["macro_f1"], 4) for s in seg],
         "segments_without_window": results[0]["segments_without_window"],
     }
+
+
+def evaluate_all(ckpt: Path, split: str, root: Path, work_root: Path | None = None) -> dict:
+    """dbm.evaluate + "segment_all": chấm MỌI segment của split, segment không có window = báo normal.
+
+    Dùng để so các cấu hình có window khác nhau trên cùng một tập segment.
+    """
+    from dbm.evaluate import evaluate
+    from dbm.metrics import classification_metrics
+
+    result = evaluate(ckpt, root=root, work_root=work_root, split_name=split)
+    meta = pd.read_csv(root / "annotations/metadata.csv")
+    splits = pd.read_csv(root / "annotations/splits.csv")
+    subject_split = dict(zip(splits["subject_id"].astype(str), splits["split"].astype(str)))
+    rows = meta[(meta["quality"].astype(str).str.lower() != "bad") & (meta["subject_id"].astype(str).map(subject_split) == split)]
+    pred = dict(zip(result["segment_ids"], result["segment_pred"]))
+    assert set(pred) <= set(rows["segment_id"].astype(str)), "evaluate scored a segment outside the split"
+    y_true = [CLASSES.index(label) for label in rows["label"]]
+    y_pred = [pred.get(str(sid), CLASSES.index("normal")) for sid in rows["segment_id"]]
+    result["segment_all"] = classification_metrics(y_true, y_pred, len(CLASSES))
+    return result
 
 
 def source_records(result: dict, source_of: dict[str, str]) -> list[dict]:
@@ -105,7 +133,7 @@ def run_seeds(a: argparse.Namespace) -> dict:
     for seed in a.seeds:
         ckpt = train_run(run_name(a.variant, f"s{seed}"), VARIANTS[a.variant], seed, a.data_root, a.out_dir)
         for split, res in results.items():
-            res.append(evaluate(ckpt, root=a.data_root, split_name=split))
+            res.append(evaluate_all(ckpt, split, a.data_root))
     source_of = load_source_map(a.data_root)
     return {"run": RUN, "variant": a.variant, "seeds": a.seeds,
             **{split: {**summarize_segment_results(r), "per_source": summarize_by_source(r, source_of)}
@@ -127,7 +155,7 @@ def run_cv(a: argparse.Namespace) -> dict:
         meta.to_csv(ann / "metadata.csv", index=False)
         splits.to_csv(ann / "splits.csv", index=False)
         ckpt = train_run(run_name(a.variant, f"cv{k}"), VARIANTS[a.variant], a.seeds[0], a.data_root, a.out_dir, ann.parent)
-        results.append(evaluate(ckpt, root=ann.parent, work_root=a.data_root, split_name="test"))
+        results.append(evaluate_all(ckpt, "test", ann.parent, a.data_root))
         folds.append({"subjects": splits.groupby("split")["subject_id"].nunique().to_dict(),
                       "segments_without_window": results[-1]["segments_without_window"]})
     summary = summarize_segment_results(results)
@@ -140,10 +168,12 @@ def run_cv(a: argparse.Namespace) -> dict:
 
 def regularization_table(variants: dict[str, dict], selected: str) -> str:
     """Bảng Markdown so sánh các biến thể (chỉ số liệu val)."""
-    lines = ["| variant | val macro-F1 | " + " | ".join(f"F1 {c}" for c in CLASSES) + " | val loss | best epoch |",
-             "|" + "---|" * (4 + len(CLASSES))]
+    lines = ["| variant | val macro-F1 (mọi segment) | " + " | ".join(f"F1 {c} (mọi segment)" for c in CLASSES)
+             + " | val macro-F1 (segment có window) | val loss | best epoch |",
+             "|" + "---|" * (5 + len(CLASSES))]
     for name, v in variants.items():
-        cells = [v["segment"]["macro_f1"], *v["segment"]["per_class_f1"].values(), v["val_loss"], v["best_epoch"]]
+        alls = v["segment"]["all_segments"]
+        cells = [alls["macro_f1"], *alls["per_class_f1"].values(), v["segment"]["macro_f1"], v["val_loss"], v["best_epoch"]]
         label = f"**{name}** (chọn)" if name == selected else name
         lines.append(f"| {label} | " + " | ".join(c["formatted"] for c in cells) + " |")
     return "\n".join(lines) + "\n"
@@ -160,14 +190,14 @@ def run_reg(a: argparse.Namespace) -> dict:
         val, best_epochs, val_losses = [], [], []
         for seed in a.seeds:
             ckpt = train_run(run_name(name, f"reg_s{seed}"), overrides, seed, a.data_root, a.out_dir)
-            val.append(evaluate(ckpt, root=a.data_root, split_name="val"))
+            val.append(evaluate_all(ckpt, "val", a.data_root))
             epoch = torch.load(ckpt, map_location="cpu", weights_only=False)["epoch"]
             best_epochs.append(epoch)
             val_losses.append(pd.read_csv(ckpt.parent / "epochs.csv").set_index("epoch").loc[epoch, "val_loss"])
         variants[name] = {"overrides": overrides, "segment": summarize_segment_results(val),
                           "val_loss": aggregate_multiseed_metrics(val_losses),
                           "best_epoch": aggregate_multiseed_metrics(best_epochs)}
-    selected, _ = select_best_by_val(variants, "segment.macro_f1.mean")
+    selected, _ = select_best_by_val(variants, "segment.all_segments.macro_f1.mean")
     table = regularization_table(variants, selected)
     (a.out_dir / "reg.md").write_text(table, encoding="utf-8")
     print("\n" + table)
