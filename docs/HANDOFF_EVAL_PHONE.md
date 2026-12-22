@@ -294,6 +294,29 @@ Learning curve cho thấy val loss tăng sau epoch ~15. Dừng theo val loss x�
 
 ---
 
+### 5.4 Thêm dữ liệu DSM và lỗi nhãn (thử nghiệm, chưa thay model)
+
+Nguồn DSM là bộ NITYMED (Kaggle `nikospetrellis/nitymed`). Bộ hiện tại chỉ cắt đoạn sleepy từ các video này, nên DSM luôn là sleepy.
+
+- **Lỗi nhãn:** 29/149 đoạn sleepy của DSM có mắt nhắm dưới 0.4 s (17 train, 10 val, 2 test). Danh sách: `configs/mislabeled_segments.csv`, xác định bằng độ mở mắt (EAR), không dùng dự đoán của model.
+- **Dữ liệu thêm vào train:** 64 đoạn sleepy (nhắm mắt/gục đầu, 5 người mới) và 101 đoạn tỉnh táo cũng của DSM. Nhãn gán tự động theo EAR. Danh sách: `configs/nitymed_extra_segments.csv`.
+- **Phép thử mới:** 20 đoạn tỉnh táo của 2 người DSM trong val (phần lớn của một người), đo tỉ lệ bị báo nhầm là sleepy.
+
+Val, 5 seed, local, đã bỏ đoạn sai nhãn:
+
+| | Model hiện tại | Bỏ sai nhãn + thêm DSM |
+|---|---|---|
+| Macro-F1, mọi segment | **0.907 ± 0.017** | 0.882 ± 0.016 |
+| Báo nhầm sleepy khi đang tỉnh (DSM) | 0.53 ± 0.38 | **0.00** |
+| Macro-F1 khi tính cả 20 đoạn tỉnh táo (tính thêm sau khi đã xem kết quả) | 0.829 ± 0.053 | **0.896 ± 0.013** |
+| Val loss tăng từ đáy đến lúc dừng | 0.121 | 0.160 |
+
+Quy tắc đặt trước (macro-F1 val không kém quá 1 std và báo nhầm thấp hơn) **không đạt**: 0.882 < 0.890. Vì vậy chưa chấm test và chưa thay model; số ở mục 4.3 vẫn là của model hiện tại, trên nhãn gốc. Thêm dữ liệu không làm hết overfit.
+
+Chạy lại: `python scripts/add_nitymed_segments.py --data-root DATA --video-dir DATA/nitymed` (sau `make_npz_v2.py`; sửa trực tiếp `DATA/annotations`), rồi train với `--variant win15`. Trích dẫn NITYMED khi dùng; giấy phép CC BY-ND 4.0.
+
+---
+
 ## 6. Hybrid: luật phone áp tai
 
 **Vấn đề:** khi tài xế áp điện thoại vào tai, YOLO thường không thấy điện thoại, LSTM báo normal → Hybrid bỏ sót.

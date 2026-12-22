@@ -229,6 +229,17 @@ def run_reg(a: argparse.Namespace) -> dict:
     return {"run": RUN, "seeds": a.seeds, "best_val_mean": best, "selected_by_val_mean": selected, "variants": variants}
 
 
+def awake_false_alarm(ckpt: Path, split: str, data_root: Path) -> float | None:
+    """Tỉ lệ đoạn tỉnh táo của người DSM (DATA/awake_check, từ add_nitymed_segments.py) bị báo sleepy."""
+    check = data_root / "awake_check"
+    if not check.is_dir():
+        return None
+    from dbm.evaluate import evaluate
+
+    pred = evaluate(ckpt, root=check, work_root=data_root, split_name=split)["segment_pred"]
+    return sum(p == CLASSES.index("sleepy") for p in pred) / len(pred)
+
+
 def run_eval(a: argparse.Namespace) -> dict:
     """Chấm test 1 checkpoint (mọi segment) + 3MDAD; vẽ ma trận nhầm lẫn cạnh checkpoint."""
     from dbm.train import _save_confusion
@@ -241,7 +252,8 @@ def run_eval(a: argparse.Namespace) -> dict:
     report = {"ckpt": str(a.ckpt), "classes": list(CLASSES), "macro_f1": seg["macro_f1"],
               "per_class_f1": {c: row["f1"] for c, row in zip(CLASSES, seg["per_class"])},
               "confusion_matrix": seg["confusion_matrix"], "segments_without_window": r["segments_without_window"],
-              "per_source_macro_f1_present": {s: m["segment_macro_f1_present"] for s, m in by_src.items()}}
+              "per_source_macro_f1_present": {s: m["segment_macro_f1_present"] for s, m in by_src.items()},
+              "awake_false_alarm": awake_false_alarm(a.ckpt, "test", a.data_root)}
     out = a.ckpt.parent / "test_all_segments"
     out.mkdir(exist_ok=True)
     _save_confusion(out, {"window": seg}, list(CLASSES))
