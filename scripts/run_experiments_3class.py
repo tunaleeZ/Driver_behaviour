@@ -41,6 +41,7 @@ VARIANTS = {  # ghi đè lên cấu hình RUN (dropout 0.3, weight_decay 1e-4, d
     "win15_aug": {"window_size": 15, "stride": 8, "feature_config": "landmark_lstm_aug"},
     "win15_h32": {"window_size": 15, "stride": 8, "hidden_size": 32},
     "win15_drop05_wd001": {"window_size": 15, "stride": 8, "dropout": 0.5, "weight_decay": 0.01},
+    "win15_seg": {"window_size": 15, "stride": 8, "val_loss_per_segment": True},  # 3 clip VP dài chiếm ~50% val loss
 }
 
 

@@ -122,6 +122,15 @@ def _run_epoch(model, loader, criterion, device, optimizer=None, scaler=None, am
     return loss_sum / max(count, 1), ys, preds, ids_all, np.asarray(probs_all)
 
 
+def segment_balanced_loss(segment_ids, probs, labels, class_weights=None) -> float:
+    """Weighted cross-entropy where every segment counts once, whatever its number of windows."""
+    labels = np.asarray(labels, dtype=int)
+    ce = -np.log(np.clip(np.asarray(probs)[np.arange(len(labels)), labels], 1e-7, None))
+    per_segment = pd.DataFrame({"sid": segment_ids, "ce": ce, "y": labels}).groupby("sid").agg(ce=("ce", "mean"), y=("y", "first"))
+    w = np.ones(len(per_segment)) if class_weights is None else np.asarray(class_weights)[per_segment["y"]]
+    return float(np.average(per_segment["ce"], weights=w))
+
+
 def train(config_path: Path, overrides: list[str] | None = None, root: Path | None = None,
           work_root: Path | None = None, run_name: str | None = None) -> Path:
     """Run model selection on validation and evaluate test once with best checkpoint."""
@@ -209,6 +218,8 @@ def train(config_path: Path, overrides: list[str] | None = None, root: Path | No
         train_loss, *_ = _run_epoch(model, train_loader, criterion, device, optimizer, scaler, amp,
                                     float(config.get("gradient_clip", 1.0)))
         val_loss, y, _pred, _ids, probs = _run_epoch(model, val_loader, criterion, device)
+        if config.get("val_loss_per_segment", False):  # clip dài không lấn át val loss
+            val_loss = segment_balanced_loss(_ids, probs, y, None if weights is None else weights.cpu().numpy())
         val_metrics = classification_metrics(y, probs.argmax(1), num_classes())
         score = val_metrics["macro_f1"]
         scheduler.step(val_loss if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau) else epoch)
