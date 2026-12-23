@@ -20,6 +20,7 @@ from dbm.hybrid import (
 
 _parser = argparse.ArgumentParser(description="Hybrid 3-branch driver behavior inference demo.")
 _parser.add_argument("--video-name", type=str, default="P1042751_720.mp4")
+_parser.add_argument("--video", type=Path, default=None, help="Đường dẫn video bất kỳ: không cần Google Drive, dùng model kèm trong repo, kết quả ghi cạnh video")
 _parser.add_argument("--ckpt", type=Path, default=None, help="best.pt của Landmark-LSTM (mặc định: landmark_3lop_v1_bigdata trong Driver_Finetune)")
 _parser.add_argument("--thresholds-config", type=Path, default=Path(__file__).resolve().parents[1] / "configs/hybrid_thresholds.yaml")
 _parser.add_argument("--disable-lstm", action="store_true", help="Tắt nhánh Landmark-LSTM")
@@ -42,7 +43,7 @@ BRANCH_CFG = BranchConfig(
 )
 
 # 0. Tự động mount Drive, cài thư viện & clone repo (chạy được kể cả khi Colab vừa reset)
-if not Path("/content/drive/MyDrive").exists():
+if _args.video is None and not Path("/content/drive/MyDrive").exists():
     from google.colab import drive
     drive.mount("/content/drive")
 
@@ -59,10 +60,13 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 from ultralytics import YOLO
 
-DRIVE_DIR   = Path("/content/drive/MyDrive/Driver_Finetune")
+DRIVE_DIR   = _args.video.resolve().parent if _args.video else Path("/content/drive/MyDrive/Driver_Finetune")
 REPO_DIR    = Path("/content/Driver_behaviour")
-CKPT_PATH   = _args.ckpt or DRIVE_DIR / "landmark_3lop_v1_bigdata" / "best.pt"
-VIDEO_RAW   = DRIVE_DIR / VIDEO_NAME
+CKPT_PATH   = _args.ckpt or (
+    Path(__file__).resolve().parents[1] / "models/landmark_1s_ema_s42/best.pt" if _args.video
+    else DRIVE_DIR / "landmark_3lop_v1_bigdata" / "best.pt"
+)
+VIDEO_RAW   = _args.video.resolve() if _args.video else DRIVE_DIR / VIDEO_NAME
 STEM        = VIDEO_RAW.stem
 TAG         = f"{STEM}_{CKPT_PATH.parent.name}" if _args.ckpt else STEM  # model khác không dùng lại CSV hay ghi đè video cũ
 
@@ -71,15 +75,19 @@ CSV_OUT     = Path(f"/content/preds_{TAG}.csv")
 RAW_OUT     = Path(f"/content/demo_{TAG}_raw.mp4")
 FINAL_OUT   = DRIVE_DIR / f"demo_final_{TAG}.mp4"
 
-assert VIDEO_RAW.exists(), f"Không thấy '{VIDEO_RAW}' trong Driver_Finetune!"
+assert VIDEO_RAW.exists(), f"Không thấy video '{VIDEO_RAW}'!"
 assert CKPT_PATH.exists(), f"Không thấy checkpoint '{CKPT_PATH}'!"
 
 if not REPO_DIR.exists():
     subprocess.run(["git", "clone", "https://github.com/tunaleeZ/Driver_behaviour.git", str(REPO_DIR)], check=True)
 
+if _args.video:  # video khác nhưng trùng tên thì không được dùng lại kết quả cũ
+    for cached in (VIDEO_CLEAN, CSV_OUT):
+        cached.unlink(missing_ok=True)
+
 # 1. Chuẩn hóa video (xử lý tự xoay điện thoại + giới hạn <= 960px + chuẩn H.264)
 if not VIDEO_CLEAN.exists():
-    print(f"1/4 Đang chuẩn hóa {VIDEO_NAME}...")
+    print(f"1/4 Đang chuẩn hóa {VIDEO_RAW.name}...")
     subprocess.run([
         "ffmpeg", "-y", "-i", str(VIDEO_RAW),
         "-vf", "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2",

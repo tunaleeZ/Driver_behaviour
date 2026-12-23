@@ -17,6 +17,9 @@
 *.task
 /models/*
 !/models/.gitkeep
+# Model nhỏ (0,15 MB) kèm repo để chạy demo không cần Drive
+!/models/landmark_1s_ema_s42/
+!/models/landmark_1s_ema_s42/best.pt
 
 # --- Generated outputs ---
 /outputs/*
