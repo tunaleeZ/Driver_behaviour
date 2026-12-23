@@ -28,7 +28,7 @@ Trích đặc trưng (EAR, MAR, Yaw/Pitch/Roll, landmark) → LSTM / CNN-LSTM �
 
 ## Chạy Thử Trên Video Của Bạn
 
-Mở [notebook demo trên Colab](https://colab.research.google.com/github/tunaleeZ/Driver_behaviour/blob/main/notebooks/demo_video.ipynb), chạy lần lượt 3 ô và chọn 1 video. Không cần dữ liệu huấn luyện hay Google Drive; model (seed 42) nằm ở `models/landmark_1s_ema_s42/`.
+Mở [notebook demo trên Colab](https://colab.research.google.com/github/tunaleeZ/Driver_behaviour/blob/main/notebooks/demo_video.ipynb), chạy lần lượt 3 ô. Mặc định dùng `demo_data/video_mau.mp4`; muốn dùng video khác thì sửa `VIDEO_PATH`. Không cần dữ liệu huấn luyện hay Google Drive; model (seed 42) nằm ở `models/landmark_1s_ema_s42/`.
 
 ---
 

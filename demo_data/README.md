@@ -1,0 +1,1 @@
+`video_mau.mp4` cắt từ `driver-action-recognition.mp4` của [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Đã cắt lấy 18 giây (giây 26-44), cắt khung hình quanh tài xế và bỏ tiếng.
