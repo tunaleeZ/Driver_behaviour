@@ -1,36 +1,67 @@
-# Hệ Thống Nhận Diện Hành Vi Tài Xế Lái Xe Ô Tô
-## Giới Thiệu
+# Hệ Thống Nhận Diện Hành Vi Người Lái Ô Tô
 
-Hệ thống nhận diện 5 lớp hành vi của tài xế lái xe ô tô:
+Nhóm 10
 
-| Index | Nhãn | Mô tả |
-|-------|------|--------|
-| 0 | normal | Tư thế ổn định, không có hành vi bất thường |
-| 1 | drowsy | Mất tỉnh táo rõ (đầu gục, mắt nhắm lâu) |
-| 2 | sleepy | Buồn ngủ nhưng chưa gục (mắt khép, chớp chậm) |
-| 3 | drinking | Uống nước/đồ uống khi lái xe |
-| 4 | phone | Sử dụng điện thoại khi lái xe |
+Nhận diện 3 trạng thái của người lái từ video camera trong xe:
 
-**Pipeline:** Video 30 FPS → MediaPipe Face Landmarker (478 landmark 3D) →
-Trích đặc trưng (EAR, MAR, Yaw/Pitch/Roll, landmark) → LSTM / CNN-LSTM → Phân loại 5 lớp.
+| Nhãn | Mô tả |
+|------|-------|
+| normal | Lái xe bình thường |
+| sleepy | Nhắm mắt kéo dài hoặc gục đầu (ngáp không tính) |
+| phone | Cầm, nhìn hoặc nghe điện thoại |
 
-### Kiến Trúc Mô Hình (Đề Xuất, Chưa Có Kết Quả Thực Nghiệm)
+Video được đưa về 15 FPS, MediaPipe lấy điểm mốc khuôn mặt, LSTM phân loại theo cửa sổ 1 giây. Khi chạy trên video, hệ thống kết hợp thêm luật mắt/đầu, luật tay sát tai và YOLOv8n để phát hiện điện thoại.
 
-- **Geo-LSTM (Variant A):** LSTM với 4 đặc trưng hình học [EAR, MAR, ΔYaw, ΔPitch].
-- **Landmark-LSTM (Variant B):** LSTM với K landmark 2D ghép 4 đặc trưng hình học.
-- **CNN-LSTM:** CNN 4 khối (tự train) + LSTM nhận chuỗi frame RGB.
-- **Baseline luật ngưỡng:** PERCLOS, pitch, ngưỡng EAR/MAR cho normal/sleepy/drowsy.
+## Chạy Demo
 
-> **Lưu ý:** Các kiến trúc trên là đề xuất chưa có kết quả huấn luyện.
-> Mọi bảng metric trong `docs/EXPERIMENTS.md` để trống cho đến khi chạy thật.
+Mở [demo_video.ipynb trên Colab](https://colab.research.google.com/github/tunaleeZ/Driver_behaviour/blob/main/notebooks/demo_video.ipynb) và chạy lần lượt 3 ô. Model và video mẫu có sẵn trong repo, không cần dataset.
+
+Dùng video khác: tải video lên mục Files của Colab, sửa `VIDEO_PATH` ở ô 2, chạy lại ô 2 và 3. Video cần thấy rõ mặt, 5 giây đầu mở mắt nhìn thẳng.
+
+## Train Lại Mô Hình
+
+**Bước 1. Thêm dataset vào Drive của bạn**
+
+1. Mở [link dataset](https://drive.google.com/drive/folders/1uT4QQjdTlgSCfcFuQ0dYnuqFZ6_GbH_v?usp=drive_link).
+2. Bấm vào tên thư mục `Driver_Finetune_bao_cao` > Sắp xếp (Organize) > Thêm lối tắt (Add shortcut) > Drive của tôi (My Drive).
+
+Không cần tải dataset về máy.
+
+**Bước 2. Chạy notebook**
+
+Mở [train_colab.ipynb trên Colab](https://colab.research.google.com/github/tunaleeZ/Driver_behaviour/blob/main/notebooks/train_colab.ipynb), chọn GPU T4 và chạy lần lượt các ô: kết nối Drive, kiểm tra dataset, cài đặt, giải nén, xem dữ liệu, train, vẽ đồ thị, đánh giá, lưu model và chạy thử trên video.
+
+Để lối tắt ở chỗ khác thì sửa `DATASET_DIR` ở ô 2. Notebook train mô hình đề xuất với 1 seed; muốn chạy đủ như báo cáo thì đổi `SEEDS = "42 1 2 3 4"`.
+
+**Trong thư mục `dataset`**
+
+| File | Nội dung |
+|------|----------|
+| `du_lieu_moi_da_sua_nhan.zip` | 927 đoạn, 174 người, đã trích đặc trưng và chia train/val/test. Notebook dùng file này |
+| `ft_*.zip`, `preprocessed_dataset.zip` | Dữ liệu gốc trước khi sửa nhãn |
+| `mislabeled_segments.csv` | 29 đoạn sai nhãn đã bỏ |
+| `nitymed_extra_segments.csv` | Các đoạn NITYMED lấy thêm |
+| `subject_video_split_map.csv` | Cách chia tập theo người |
+
+## Kết Quả
+
+Macro-F1 trên 93 đoạn test, trung bình 5 seed, chạy trên CPU. Chạy trên Colab có thể lệch một chút.
+
+| Mô hình | Dữ liệu | Macro-F1 test | Báo nhầm buồn ngủ khi tỉnh |
+|---------|---------|---------------|-----------------------------|
+| Geo-LSTM, 1 giây | mới | 0.696 ± 0.056 | 0% |
+| Geo7-LSTM, 1 giây | mới | 0.739 ± 0.022 | 0% |
+| Landmark-LSTM, 2 giây | gốc | 0.793 ± 0.022 | 51% |
+| Landmark-LSTM, 1 giây | gốc | 0.856 ± 0.009 | 82% |
+| **Landmark-LSTM, 1 giây + EMA (đề xuất)** | mới | **0.830 ± 0.012** | **0%** |
+
+Báo nhầm đo trên 55 đoạn tỉnh táo của 2 người.
 
 ---
 
-## Chạy Thử Trên Video Của Bạn
+# Tài Liệu Kỹ Thuật
 
-Mở [notebook demo trên Colab](https://colab.research.google.com/github/tunaleeZ/Driver_behaviour/blob/main/notebooks/demo_video.ipynb), chạy lần lượt 3 ô. Mặc định dùng `demo_data/video_mau.mp4`; muốn dùng video khác thì sửa `VIDEO_PATH`. Không cần dữ liệu huấn luyện hay Google Drive; model (seed 42) nằm ở `models/landmark_1s_ema_s42/`.
-
----
+Phần dưới mô tả khung code ban đầu (5 lớp, chạy local/Kaggle). Mô hình 3 lớp hiện tại xem các mục ở trên và [Pipeline 3 lớp](#pipeline-3-lớp-normal--sleepy--phone--7-nguồn).
 
 ## Cài Đặt
 
@@ -44,8 +75,8 @@ Mở [notebook demo trên Colab](https://colab.research.google.com/github/tunale
 
 ```bash
 # Clone repo
-git clone https://github.com/<your-org>/driver-behavior-monitoring.git
-cd driver-behavior-monitoring
+git clone https://github.com/tunaleeZ/Driver_behaviour.git
+cd Driver_behaviour
 
 # Cài package
 pip install -e . --no-deps
@@ -201,7 +232,7 @@ driver-behavior-monitoring/
     baselines/            threshold_rule.py
     losses.py, metrics.py
     train.py, evaluate.py, infer_video.py, benchmark.py, run_sweep.py
-  notebooks/              kaggle_01_preprocess.ipynb, kaggle_02_train.ipynb
+  notebooks/              demo_video.ipynb, train_colab.ipynb, kaggle_*.ipynb
   tests/                  pytest test suite
   docs/                   ASSUMPTIONS.md, KAGGLE_GUIDE.md, EXPERIMENTS.md
   models/                 face_landmarker.task (KHÔNG trong git)
@@ -222,7 +253,7 @@ Tests chạy được trên CPU, không cần dữ liệu thật, không cần I
 
 ## Lưu Ý Về Quyền Riêng Tư
 
-- Video chứa khuôn mặt người **KHÔNG được commit lên GitHub**.
+- Video chứa khuôn mặt người **KHÔNG được commit lên GitHub** (trừ `demo_data/video_mau.mp4`, giấy phép CC BY 4.0, xem `demo_data/README.md`).
 - Video được lưu trên Kaggle Dataset private.
 - Với video nguồn public không biết danh tính người quay, dùng `subject_id = PUB_<mã>`.
 - Không đảm bảo subject-independent hoàn toàn nếu cùng một người xuất hiện ở nhiều video public.
@@ -235,7 +266,6 @@ Tests chạy được trên CPU, không cần dữ liệu thật, không cần I
   không phân biệt được drinking và phone vì cần thông tin về tay/vật thể.
 - **Dữ liệu public** có thể không đảm bảo tính độc lập giữa các tập train/val/test
   nếu cùng một người xuất hiện ở nhiều video.
-- **Chưa có kết quả thực nghiệm** — xem `docs/EXPERIMENTS.md`.
 - **Mọi tham số** (K, T, hidden size, lambda, ngưỡng...) là giá trị thử nghiệm,
   chưa được tối ưu hóa. Xem `docs/ASSUMPTIONS.md`.
 
@@ -263,7 +293,7 @@ python scripts/make_npz_v2.py --input-dir <DATA>/legacy_npz --output-dir <DATA>/
 python scripts/train_3class_7sources.py --data-root <DATA>
 ```
 
-Hoặc chạy `notebooks/colab_3class_7sources.ipynb` trên Colab.
+Notebook `notebooks/colab_3class_7sources.ipynb` chạy pipeline này từ 7 zip gốc. Train mô hình đề xuất thì dùng `notebooks/train_colab.ipynb`.
 
 - **Split chuẩn:** `configs/subject_video_split_map.csv` (tạo bằng `scripts/export_split_map.py` từ file audit). `DSM_S94` / `P1042751_720.mp4` có split `demo`, bị loại khỏi train/val/test.
 - **Nhãn 3 lớp:** `configs/labels_3class.yaml`, bật bằng biến môi trường `DBM_LABELS_YAML` (script train tự đặt). `configs/labels.yaml` vẫn là 5 lớp gốc.

@@ -50,3 +50,16 @@ def test_demo_default_video_is_in_repo_and_missing_path_is_reported() -> None:
     check = step2[step2.index("if not os.path"):step2.index("print(")]
     with pytest.raises(FileNotFoundError):
         exec(check, {"os": __import__("os"), "VIDEO_PATH": "/khong/co.mp4"})
+
+
+def test_train_notebook_uses_existing_scripts_and_variant() -> None:
+    import json
+    import re
+
+    from scripts.run_experiments_3class import VARIANTS
+
+    nb = json.loads((ROOT / "notebooks/train_colab.ipynb").read_text(encoding="utf-8"))
+    code = "\n".join(c["source"] for c in nb["cells"] if c["cell_type"] == "code")
+    assert all((ROOT / "scripts" / s).is_file() for s in re.findall(r"scripts/(\w+\.py)", code))
+    variant = re.search(r"--variant (\w+)", code).group(1)
+    assert variant in VARIANTS and f"landmark_3lop_v1_bigdata_{variant}_s" in code
