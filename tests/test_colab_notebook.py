@@ -63,3 +63,6 @@ def test_train_notebook_uses_existing_scripts_and_variant() -> None:
     assert all((ROOT / "scripts" / s).is_file() for s in re.findall(r"scripts/(\w+\.py)", code))
     variant = re.search(r"--variant (\w+)", code).group(1)
     assert variant in VARIANTS and f"landmark_3lop_v1_bigdata_{variant}_s" in code
+    assert "drive.mount" not in code
+    dataset = re.search(r"/content/Driver_behaviour/(dataset/\S+\.zip)", code).group(1)
+    assert (ROOT / dataset).is_file()

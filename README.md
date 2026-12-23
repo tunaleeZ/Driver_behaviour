@@ -20,28 +20,13 @@ Dùng video khác: tải video lên mục Files của Colab, sửa `VIDEO_PATH` 
 
 ## Train Lại Mô Hình
 
-**Bước 1. Thêm dataset vào Drive của bạn**
+Mở [train_colab.ipynb trên Colab](https://colab.research.google.com/github/tunaleeZ/Driver_behaviour/blob/main/notebooks/train_colab.ipynb), chọn Runtime > Run all. Dataset đã có sẵn trong repo nên không cần tải hay kết nối Google Drive.
 
-1. Mở [link dataset](https://drive.google.com/drive/folders/1uT4QQjdTlgSCfcFuQ0dYnuqFZ6_GbH_v?usp=drive_link).
-2. Bấm vào tên thư mục `Driver_Finetune_bao_cao` > Sắp xếp (Organize) > Thêm lối tắt (Add shortcut) > Drive của tôi (My Drive).
+Notebook chạy từ đầu đến cuối: cài đặt, kiểm tra và giải nén dataset, xem dữ liệu, train, vẽ đồ thị, đánh giá trên tập test và chạy thử model vừa train trên video mẫu. Mất khoảng 3 phút với GPU T4.
 
-Không cần tải dataset về máy.
+Mặc định train 1 seed; muốn chạy đủ như báo cáo thì đổi `SEEDS = "42 1 2 3 4"` ở ô 5.
 
-**Bước 2. Chạy notebook**
-
-Mở [train_colab.ipynb trên Colab](https://colab.research.google.com/github/tunaleeZ/Driver_behaviour/blob/main/notebooks/train_colab.ipynb), chọn GPU T4 và chạy lần lượt các ô: kết nối Drive, kiểm tra dataset, cài đặt, giải nén, xem dữ liệu, train, vẽ đồ thị, đánh giá, lưu model và chạy thử trên video.
-
-Để lối tắt ở chỗ khác thì sửa `DATASET_DIR` ở ô 2. Notebook train mô hình đề xuất với 1 seed; muốn chạy đủ như báo cáo thì đổi `SEEDS = "42 1 2 3 4"`.
-
-**Trong thư mục `dataset`**
-
-| File | Nội dung |
-|------|----------|
-| `du_lieu_moi_da_sua_nhan.zip` | 927 đoạn, 174 người, đã trích đặc trưng và chia train/val/test. Notebook dùng file này |
-| `ft_*.zip`, `preprocessed_dataset.zip` | Dữ liệu gốc trước khi sửa nhãn |
-| `mislabeled_segments.csv` | 29 đoạn sai nhãn đã bỏ |
-| `nitymed_extra_segments.csv` | Các đoạn NITYMED lấy thêm |
-| `subject_video_split_map.csv` | Cách chia tập theo người |
+Dữ liệu dùng để train là `dataset/du_lieu_moi_da_sua_nhan.zip` (927 đoạn, 174 người, đã trích đặc trưng và chia train/val/test), xem `dataset/README.md`. Dữ liệu gốc trước khi sửa nhãn nằm trên [Google Drive](https://drive.google.com/drive/folders/1uT4QQjdTlgSCfcFuQ0dYnuqFZ6_GbH_v?usp=drive_link).
 
 ## Kết Quả
 

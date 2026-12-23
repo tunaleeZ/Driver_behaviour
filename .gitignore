@@ -74,5 +74,6 @@ prompt.md
 
 # Large datasets, videos & auto-downloaded weights
 *.zip
+!/dataset/du_lieu_moi_da_sua_nhan.zip
 yolov8n.pt
 ft_data_*/
