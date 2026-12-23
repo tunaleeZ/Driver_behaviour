@@ -13,6 +13,7 @@ import torch
 
 from dbm.data.transforms import resize_frame
 from dbm.features.mediapipe_extractor import MediaPipeFaceExtractor
+from dbm.features.resample import resample_sequence_to_fps
 from dbm.labels import index_to_label
 from dbm.logging_utils import setup_logging
 from dbm.models.build import build_cnn_lstm, build_lstm
@@ -130,8 +131,13 @@ def infer_video(video: Path, checkpoint_path: Path, output: Path, extractor=None
             probabilities = torch.cat([model(clip.unsqueeze(0)).softmax(-1) for clip in clips]).numpy()
         total_steps = len(frames)
     else:
-        extractor = extractor or MediaPipeFaceExtractor()
-        data = extractor.extract_from_video(video, target_fps=config.get("feature_fps", 30))
+        if extractor is None:
+            data = MediaPipeFaceExtractor().extract_from_video(video, target_fps=None)
+            # Extractor trả về mọi frame của video; model học ở 15 FPS nên phải đưa về đúng nhịp đó.
+            data = resample_sequence_to_fps(data["timestamps_ms"], data["geo"], data["lm_sel"], data["valid"],
+                                            target_fps=float(config.get("feature_fps", 15)))
+        else:
+            data = extractor.extract_from_video(video, target_fps=config.get("feature_fps", 15))
         from dbm.train import _load_feature_config
         from dbm.data.datasets import compose_features
         from dbm.data.stats import normalize_features

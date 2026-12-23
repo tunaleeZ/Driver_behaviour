@@ -122,3 +122,23 @@ def test_cnn_video_inference_end_to_end_with_mock_extractor(tmp_path):
     assert rows[0]["prediction"] in label_names()
     assert rows[0]["synthetic"] == "True"
     assert float(rows[-1]["end_seconds"]) >= float(rows[0]["start_seconds"])
+
+
+def test_landmark_video_inference_resamples_to_training_fps(tmp_path, monkeypatch):
+    """Video 30 FPS, 2 giây: cửa sổ 15 bước phải dài 1 giây thật, không phải 0,5 giây."""
+    n = 61
+    payload = {"timestamps_ms": np.round(np.arange(n) * 1000 / 30).astype(np.int64), "valid": np.ones(n, bool), "fps": 30.0,
+               "geo": np.zeros((n, 7), np.float32), "lm_sel": np.random.default_rng(0).random((n, 35, 2)).astype(np.float32)}
+    monkeypatch.setattr("dbm.infer_video.MediaPipeFaceExtractor", lambda: MockFeatureExtractor(payload))
+    from dbm.train import _load_feature_config
+    dims = compose_features(payload, _load_feature_config(Path(__file__).resolve().parents[1], "geo")).shape[1]
+    config = {"model_type": "lstm_classifier", "feature_config": "geo", "window_size": 15, "stride": 8,
+              "hidden_size": 4, "num_layers": 1, "dropout": 0.0, "pooling": "mean"}
+    torch.save({"model": build_lstm(config, dims).state_dict(), "config": config, "input_dim": dims}, tmp_path / "best.pt")
+    (tmp_path / "stats.json").write_text(json.dumps({"mean": [0.0] * dims, "std": [1.0] * dims}))
+    output = infer_video(tmp_path / "x.mp4", tmp_path / "best.pt", tmp_path / "t.csv")
+    with output.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert float(rows[0]["end_seconds"]) == pytest.approx(1.0)
+    assert float(rows[1]["start_seconds"]) == pytest.approx(8 / 15)
+    assert float(rows[-1]["end_seconds"]) <= 2.1

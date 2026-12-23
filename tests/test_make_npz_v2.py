@@ -7,11 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
+from dbm.features.resample import compute_delta, infer_effective_fps
 from scripts.make_npz_v2 import (
-    compute_delta,
     convert_npz_file,
     correct_aspect_ratio_and_renormalize,
-    infer_effective_fps,
     load_aspect_ratios,
     resample_sequence_to_fps,
 )
